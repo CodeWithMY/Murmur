@@ -1,0 +1,40 @@
+name: Murmur
+options:
+  bundleIdPrefix: com.codewithmy
+  deploymentTarget:
+    macOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    DEVELOPMENT_TEAM: EYLAL26BDZ
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  Murmur:
+    type: application
+    platform: macOS
+    sources: [Murmur]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.codewithmy.murmur
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_RESOURCE_ACCESS_AUDIO_INPUT: YES
+        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Murmur listens while you hold the dictation key and turns your speech into text on this Mac.
+  # Compiles the app's sources directly instead of launching the app, so running
+  # tests never triggers permission prompts.
+  MurmurTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - MurmurTests
+      - path: Murmur
+        excludes: [MurmurApp.swift]
+schemes:
+  Murmur:
+    build:
+      targets: {Murmur: all, MurmurTests: [test]}
+    test:
+      targets: [MurmurTests]

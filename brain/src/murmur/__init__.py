@@ -1,2 +1,4 @@
 def main() -> None:
-    print("Hello from murmur!")
+    from murmur.server import run
+
+    run()
