@@ -29,6 +29,51 @@ final class Snippet {
     }
 }
 
+/// An instruction for changing selected text, used by saying its name.
+@Model
+final class Transform {
+    var name: String
+    var instruction: String
+    var added = Date.now
+
+    init(name: String = "", instruction: String = "") {
+        self.name = name
+        self.instruction = instruction
+    }
+}
+
+/// The text on the Scratchpad page.
+@Model
+final class Note {
+    var text: String
+
+    init(text: String = "") { self.text = text }
+}
+
+/// One dictation or edit, without what was said. Insights uses these, because they're kept for
+/// longer than history is.
+@Model
+final class Activity {
+    var date: Date
+    var app: String
+    /// How many words were spoken, and for how long. The time isn't known for the oldest ones.
+    var words: Int
+    var seconds: Double
+    var isEdit: Bool
+
+    init(date: Date = .now, app: String, words: Int, seconds: Double, isEdit: Bool) {
+        self.date = date
+        self.app = app
+        self.words = words
+        self.seconds = seconds
+        self.isEdit = isEdit
+    }
+
+    var use: Insights.Use {
+        .init(date: date, app: app, words: words, seconds: seconds, isEdit: isEdit)
+    }
+}
+
 @Model
 final class HistoryEntry {
     var date: Date
@@ -46,18 +91,35 @@ final class HistoryEntry {
     }
 }
 
-/// The user's dictionary, snippets and history. Stored only on this Mac.
+extension HistoryEntry {
+    private static let editMark = "Edit: "
+
+    convenience init(_ transcript: Transcript) {
+        self.init(
+            app: transcript.app, heard: (transcript.isEdit ? Self.editMark : "") + transcript.heard,
+            text: transcript.text)
+    }
+
+    var isEdit: Bool { heard.hasPrefix(Self.editMark) }
+}
+
+/// Everything the user has saved or said. Stored only on this Mac.
 @MainActor
 final class Library {
     static let keepHistoryKey = "keepHistory"
     static let historyDays = 30
+    static let keepInsightsKey = "keepInsights"
+    static let hasStartedInsightsKey = "hasStartedInsights"
 
     let container: ModelContainer
     private var context: ModelContext { container.mainContext }
 
     /// Pass nil to keep everything in memory.
     init(folder: URL?) throws {
-        let models = Schema([DictionaryWord.self, Snippet.self, HistoryEntry.self])
+        let models = Schema([
+            DictionaryWord.self, Snippet.self, HistoryEntry.self, Transform.self, Note.self,
+            Activity.self,
+        ])
         let configuration: ModelConfiguration
         if let folder {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -88,13 +150,38 @@ final class Library {
             rules.words.append(word)
             rules.fixes += entry.heardAs.split(separator: ",").map { (String($0), word) }
         }
+        for transform in (try? context.fetch(FetchDescriptor<Transform>())) ?? []
+        where !transform.instruction.isEmpty && !transform.name.isEmpty {
+            // People say "polish", but also "polish this" and "make it shorter".
+            for phrase in ["%", "% this", "% it", "make this %", "make it %"] {
+                rules.transforms.append(
+                    (phrase.replacing("%", with: transform.name), transform.instruction))
+            }
+        }
         rules.snippets = snippets.filter { !$0.text.isEmpty }.map { ($0.phrase, $0.text) }
         return rules
     }
 
-    func record(app: String, heard: String, text: String) {
-        context.insert(HistoryEntry(app: app, heard: heard, text: text))
+    func record(_ transcript: Transcript, keepHistory: Bool = true, keepInsights: Bool = true) {
+        if keepHistory { context.insert(HistoryEntry(transcript)) }
+        if keepInsights {
+            context.insert(
+                Activity(
+                    app: transcript.app, words: transcript.heard.wordCount, seconds: transcript.seconds,
+                    isEdit: transcript.isEdit))
+        }
         deleteOldHistory()
+    }
+
+    /// Insights came later than history, so count what was already there. Only needed once.
+    func startInsights() {
+        for entry in (try? context.fetch(FetchDescriptor<HistoryEntry>())) ?? [] {
+            context.insert(
+                Activity(
+                    date: entry.date, app: entry.app, words: entry.heard.wordCount, seconds: 0,
+                    isEdit: entry.isEdit))
+        }
+        save()
     }
 
     /// Also saves any other changes.

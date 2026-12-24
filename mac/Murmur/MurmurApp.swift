@@ -1,5 +1,6 @@
 import SwiftData
 import SwiftUI
+import os
 
 @main
 struct MurmurApp: App {
@@ -7,14 +8,37 @@ struct MurmurApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuContent(controller: app.controller, permissions: app.permissions)
+            MenuContent(app: app)
         } label: {
             MenuIcon(controller: app.controller, permissions: app.permissions)
+                .modifier(WindowOpener(app: app))
         }
-        Window("Murmur", id: LibraryView.windowID) {
-            LibraryView().modelContainer(app.library.container)
+        Window("Murmur", id: MainWindow.windowID) {
+            MainWindow(navigation: app.navigation, keys: app.keys, styles: app.styles, plan: app.plan)
+                .modelContainer(app.library.container)
+                // A Dock icon and menus, but only while there's a window for them.
+                .onAppear { NSApp.setActivationPolicy(.regular) }
+                .onDisappear { NSApp.setActivationPolicy(.accessory) }
         }
-        .defaultSize(width: 640, height: 480)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1080, height: 740)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { app.show(.settings) }.keyboardShortcut(",")
+            }
+            CommandMenu("Go") {
+                ForEach(Array(Page.main.enumerated()), id: \.element) { index, page in
+                    Button(page.name) { app.show(page) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                }
+            }
+        }
+        Window("Welcome to Murmur", id: WelcomeView.windowID) {
+            WelcomeView(permissions: app.permissions, keys: app.keys, plan: app.plan)
+        }
+        .windowResizability(.contentSize)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
     }
@@ -23,44 +47,118 @@ struct MurmurApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let permissions = Permissions()
+    let keys = HoldKeys()
+    let styles = WritingStyles()
+    let navigation = Navigation()
     let library = Library.openOrTemporary()
+    let plan: ClaudePlan
     let controller: DictationController
+    /// Set once the menu bar icon exists. A window asked for before that opens then.
+    fileprivate var openWindow: ((String) -> Void)? {
+        didSet {
+            if let waitingWindow { open(waitingWindow) }
+            waitingWindow = nil
+        }
+    }
+    private var waitingWindow: String?
     private let engine = AppleSpeechEngine()
     private let polisher: TextPolisher
+    private let recorders = RecorderSupply()
     private let hud: HUDPanel
     private let hotkey: HotkeyMonitor
 
     override init() {
         let defaults = UserDefaults.standard
-        defaults.register(defaults: [TextPolisher.cleanupKey: true, Library.keepHistoryKey: true])
+        defaults.register(defaults: [
+            TextPolisher.cleanUpKey: true, Library.keepHistoryKey: true, Library.keepInsightsKey: true,
+        ])
+        let claude = ClaudeCode()
+        plan = ClaudePlan(claude: claude)
         polisher = TextPolisher(
-            cleaner: BrainClient(),
-            isCleanupOn: { defaults.bool(forKey: TextPolisher.cleanupKey) },
-            rules: { [library] in library.rules })
+            cleaner: LocalCleaner(), editor: claude,
+            isCleanupOn: { defaults.bool(forKey: TextPolisher.cleanUpKey) },
+            rules: { [library] in library.rules }, style: { [styles] in styles.style(for: $0) })
         let controller = DictationController(
             engine: engine, polisher: polisher, inserter: PasteInserter(),
-            makeRecorder: { AudioRecorder() })
+            isForShortcuts: { [keys] in keys[$0].isForShortcuts },
+            makeRecorder: { [recorders] in recorders.take() })
         let hud = HUDPanel(controller: controller)
         controller.onPhaseChange = { hud.update(for: $0) }
-        controller.onTranscript = { [library] app, heard, text in
-            guard defaults.bool(forKey: Library.keepHistoryKey) else { return }
-            library.record(app: app, heard: heard, text: text)
+        controller.onTranscript = { [library] in
+            library.record(
+                $0, keepHistory: defaults.bool(forKey: Library.keepHistoryKey),
+                keepInsights: defaults.bool(forKey: Library.keepInsightsKey))
         }
         self.controller = controller
         self.hud = hud
-        hotkey = HotkeyMonitor { controller.handle($0) }
+        hotkey = HotkeyMonitor(keys: keys) { controller.handle($0, mode: $1) }
         super.init()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Load the speech model and cleanup service now, so the first dictation isn't slow.
+        // Two copies would both listen, and paste everything twice.
+        let copies = NSRunningApplication.runningApplications(
+            withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+        guard copies.allSatisfy({ $0 == .current }) else { return NSApp.terminate(nil) }
+
+        let defaults = UserDefaults.standard
+        if !permissions.allGranted || !defaults.bool(forKey: WelcomeView.seenKey) {
+            open(WelcomeView.windowID)
+        } else if !Self.wasOpenedAtLogin {
+            open(MainWindow.windowID)
+        }
+        // Load the speech and language models now, so the first dictation isn't slow.
         Task { _ = try? await engine.audioFormat() }
-        Task { await polisher.warmUp() }
+        Task { await polisher.warmUp(for: .dictate) }
+        if !defaults.bool(forKey: Library.hasStartedInsightsKey) {
+            library.startInsights()
+            defaults.set(true, forKey: Library.hasStartedInsightsKey)
+        }
         library.deleteOldHistory()
         Task {
-            await permissions.requestAll()
+            await permissions.waitUntilGranted()
+            await recorders.refill()
             hotkey.start()
+            Logger.murmur.notice("Ready to dictate")
         }
+    }
+
+    func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows {
+            open(permissions.allGranted ? MainWindow.windowID : WelcomeView.windowID)
+        }
+        NSApp.activate()
+        return false
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
+
+    func show(_ page: Page) {
+        navigation.page = page
+        open(MainWindow.windowID)
+    }
+
+    func open(_ window: String) {
+        guard let openWindow else { return waitingWindow = window }
+        openWindow(window)
+        NSApp.activate()
+    }
+
+    /// Someone who just logged in didn't ask to see a window.
+    private static var wasOpenedAtLogin: Bool {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        return event?.eventID == kAEOpenApplication
+            && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+}
+
+/// Only views can open windows, and the menu bar icon is the one view that's always there.
+private struct WindowOpener: ViewModifier {
+    let app: AppDelegate
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onAppear { app.openWindow = { openWindow(id: $0) } }
     }
 }
 
@@ -80,36 +178,26 @@ private struct MenuIcon: View {
 }
 
 private struct MenuContent: View {
-    let controller: DictationController
-    let permissions: Permissions
-    @Environment(\.openWindow) private var openWindow
-    @AppStorage(TextPolisher.cleanupKey) private var isCleanupOn = true
+    let app: AppDelegate
+    @AppStorage(TextPolisher.cleanUpKey) private var isCleanupOn = true
 
     var body: some View {
-        if permissions.allGranted {
-            Text("Hold Right Option (⌥) to dictate")
+        if app.permissions.allGranted {
+            Text("Hold \(app.keys.dictate.name) to dictate")
+            Text("Hold \(app.keys.edit.name) to edit selected text")
         } else {
             Text("Murmur needs permission to work")
-            if !permissions.microphone {
-                Button("Allow Microphone…") { permissions.openSettings(.microphone) }
-            }
-            if !permissions.accessibility {
-                Button("Allow Accessibility…") { permissions.openSettings(.accessibility) }
-            }
+            Button("Finish Setting Up…") { app.open(WelcomeView.windowID) }
         }
         Divider()
-        Button("History, Dictionary and Snippets…") {
-            openWindow(id: LibraryView.windowID)
-            NSApp.activate()
-        }
-        Toggle("Clean Up with Claude", isOn: $isCleanupOn)
+        Button("Open Murmur") { app.open(MainWindow.windowID) }
         Button("Copy Last Transcript") {
-            guard let text = controller.lastTranscript else { return }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
+            if let text = app.controller.lastTranscript { NSPasteboard.copy(text) }
         }
-        .disabled(controller.lastTranscript == nil)
+        .disabled(app.controller.lastTranscript == nil)
+        Toggle("Clean Up What I Say", isOn: $isCleanupOn)
         Divider()
+        Button("Settings…") { app.show(.settings) }.keyboardShortcut(",")
         Button("Quit Murmur") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }

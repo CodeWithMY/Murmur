@@ -9,19 +9,31 @@ import threading
 import anthropic
 import httpx2
 import uvicorn
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from murmur.cleanup import MODEL, CleanupFailed, clean
+from murmur import cleanup
+from murmur.claude import ClaudeFailed, explained
+from murmur.cleanup import Style, clean
+from murmur.edit import edit
 
 
 class CleanRequest(BaseModel):
     text: str
     app: str
     words: list[str] = []
+    style: Style = "automatic"
 
 
-class CleanResponse(BaseModel):
+class EditRequest(BaseModel):
+    text: str
+    instruction: str
+    app: str
+    words: list[str] = []
+
+
+class TextResponse(BaseModel):
     text: str
 
 
@@ -35,21 +47,29 @@ def create_app(client: anthropic.AsyncAnthropic, token: str) -> FastAPI:
         dependencies=[Depends(check_token)], docs_url=None, redoc_url=None, openapi_url=None
     )
 
+    @app.exception_handler(ClaudeFailed)
+    async def explain(_: Request, error: ClaudeFailed) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=503)
+
     @app.post("/clean")
-    async def clean_text(request: CleanRequest) -> CleanResponse:
-        try:
-            text = await clean(client, request.text, request.app, request.words)
-        except CleanupFailed as error:
-            raise HTTPException(503, str(error)) from error
-        return CleanResponse(text=text)
+    async def clean_text(request: CleanRequest) -> TextResponse:
+        text = await clean(client, request.text, request.app, request.words, request.style)
+        return TextResponse(text=text)
+
+    @app.post("/edit")
+    async def edit_text(request: EditRequest) -> TextResponse:
+        text = await edit(client, request.text, request.instruction, request.app, request.words)
+        return TextResponse(text=text)
 
     @app.post("/warm", status_code=204)
     async def warm() -> None:
-        """Opens the connection to Claude while the user is still speaking. Costs nothing."""
-        try:
-            await client.models.retrieve(MODEL)
-        except (anthropic.AnthropicError, TypeError):
-            pass  # The real request will report it.
+        """Opens the connection to Claude while the user is still speaking. Costs nothing.
+
+        Fails if Claude can't be used, which is how Settings knows.
+        """
+        with explained():
+            # A dead connection gives no answer. Give up on it soon, then retry on a new one.
+            await client.models.retrieve(cleanup.SETTINGS["model"], timeout=2)
 
     return app
 
@@ -64,7 +84,9 @@ def run() -> None:
         ),
     )
     app = create_app(client, os.environ["MURMUR_TOKEN"])
-    server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
+    server = uvicorn.Server(
+        uvicorn.Config(app, log_level="warning", access_log=False, timeout_graceful_shutdown=2)
+    )
 
     listener = socket.create_server(("127.0.0.1", 0))
     print(listener.getsockname()[1], flush=True)

@@ -27,7 +27,7 @@ struct PhraseReplacer {
         rewrite(text) { _, replacement in replacement }
     }
 
-    /// Wraps each phrase in [[double brackets]], which Claude is told to leave in place.
+    /// Wraps each phrase in [[double brackets]], so cleanup leaves it in place.
     func markPhrases(in text: String) -> String {
         rewrite(text) { phrase, _ in "[[\(phrase)]]" }
     }

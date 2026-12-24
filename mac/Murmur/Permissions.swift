@@ -14,21 +14,30 @@ final class Permissions {
 
     init() { refresh() }
 
-    /// Shows macOS's own prompts for whatever is missing, then waits until both are granted.
-    func requestAll() async {
-        if !microphone { _ = await AVCaptureDevice.requestAccess(for: .audio) }
-        refresh()
-        if !accessibility {
-            // The value of kAXTrustedCheckOptionPrompt, which Swift 6 can't use directly.
-            AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+    /// macOS only asks once. After that, the user has to change it in System Settings.
+    func requestMicrophone() async {
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            _ = await AVCaptureDevice.requestAccess(for: .audio)
+        } else {
+            openSettings(.microphone)
         }
+        refresh()
+    }
+
+    func requestAccessibility() {
+        // The value of kAXTrustedCheckOptionPrompt, which Swift 6 can't use directly.
+        AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        openSettings(.accessibility)
+    }
+
+    func waitUntilGranted() async {
         while !allGranted {
             try? await Task.sleep(for: .seconds(1))
             refresh()
         }
     }
 
-    func openSettings(_ pane: Pane) {
+    private func openSettings(_ pane: Pane) {
         NSWorkspace.shared.open(pane.url)
     }
 
@@ -37,7 +46,7 @@ final class Permissions {
         accessibility = AXIsProcessTrusted()
     }
 
-    enum Pane: String {
+    private enum Pane: String {
         case microphone = "Privacy_Microphone"
         case accessibility = "Privacy_Accessibility"
 

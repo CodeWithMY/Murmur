@@ -28,6 +28,13 @@ struct HoldKeyDetectorTests {
         #expect(detector.handle(.keyUp, at: 30) == .finish)
     }
 
+    @Test func anyOtherKeyMeansACommandShortcut() {
+        var detector = HoldKeyDetector(shortcutWindow: .infinity)
+        _ = detector.handle(.keyDown, at: 10)
+        #expect(detector.handle(.otherKey, at: 15) == .cancel)
+        #expect(detector.handle(.keyUp, at: 16) == nil)
+    }
+
     @Test func escapeAlwaysCancels() {
         var detector = HoldKeyDetector()
         _ = detector.handle(.keyDown, at: 10)

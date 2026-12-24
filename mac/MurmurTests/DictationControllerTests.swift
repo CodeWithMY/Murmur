@@ -7,22 +7,20 @@ struct DictationControllerTests {
 
     private func makeController(
         replies: [FakeReply], recorder: FakeRecorder = FakeRecorder(),
-        cleaner: FakeCleaner = FakeCleaner()
+        cleaner: FakeCleaner = FakeCleaner(), editor: FakeEditor = FakeEditor(), limits: DictationController.Limits = .init()
     ) -> DictationController {
         DictationController(
             engine: FakeEngine(replies: replies),
-            polisher: TextPolisher(cleaner: cleaner),
-            inserter: inserter, makeRecorder: { recorder })
+            polisher: TextPolisher(cleaner: cleaner, editor: editor),
+            inserter: inserter, limits: limits, makeRecorder: { recorder })
     }
 
-    @Test func pastesRawTextAndSaysWhyWhenCleanupFails() async {
-        let cleaner = FakeCleaner { _ in throw CleaningError("Can't reach Claude") }
-        let controller = makeController(replies: [.init("um hello")], cleaner: cleaner)
+    @Test func pastesTheCleanedText() async {
+        let controller = makeController(replies: [.init("um hello")], cleaner: FakeCleaner { _ in "Hello." })
         controller.handle(.start)
         controller.handle(.finish)
         await controller.waitForDeliveries()
-        #expect(inserter.inserted == ["um hello"])
-        #expect(controller.phase == .message("Not cleaned up: Can't reach Claude"))
+        #expect(inserter.inserted == ["Hello."])
     }
 
     @Test func insertsWhatWasSaid() async {
@@ -85,11 +83,112 @@ struct DictationControllerTests {
         #expect(inserter.inserted.isEmpty)
     }
 
+    @Test func editsTheSelectedText() async {
+        inserter.selected = "See you Thursday."
+        let editor = FakeEditor { _ in "See you Friday." }
+        let controller = makeController(replies: [.init("make it Friday")], editor: editor)
+        var recorded: [String] = []
+        controller.onTranscript = { recorded = [$0.heard, $0.text] }
+        controller.handle(.start, mode: .edit)
+        controller.handle(.finish, mode: .edit)
+        await controller.waitForDeliveries()
+        #expect(inserter.replaced == ["See you Thursday.": "See you Friday."])
+        #expect(inserter.inserted.isEmpty)
+        #expect(recorded == ["make it Friday", "See you Friday."])
+        #expect(controller.phase == .idle)
+    }
+
+    @Test func editingNeedsASelection() async {
+        let editor = FakeEditor()
+        let controller = makeController(replies: [.init("make it shorter")], editor: editor)
+        controller.handle(.start, mode: .edit)
+        controller.handle(.finish, mode: .edit)
+        await controller.waitForDeliveries()
+        #expect(controller.phase == .message("Select some text first"))
+        #expect(await editor.edits.isEmpty)
+    }
+
+    @Test func aFailedEditLeavesTheTextAlone() async {
+        inserter.selected = "Keep me"
+        let editor = FakeEditor { _ in throw EditError("Can't reach Claude") }
+        let controller = makeController(replies: [.init("make it shorter")], editor: editor)
+        controller.handle(.start, mode: .edit)
+        controller.handle(.finish, mode: .edit)
+        await controller.waitForDeliveries()
+        #expect(inserter.replaced.isEmpty)
+        #expect(controller.lastTranscript == nil)
+        #expect(controller.phase == .message("Can't reach Claude"))
+    }
+
+    @Test func anEditWaitsForTheDictationBeforeIt() async {
+        inserter.selected = "text"
+        let controller = makeController(replies: [
+            .init("first", delay: .milliseconds(500)), .init("shorter"),
+        ])
+        controller.handle(.start)
+        try? await Task.sleep(for: .milliseconds(50))
+        controller.handle(.finish)
+        controller.handle(.start, mode: .edit)
+        try? await Task.sleep(for: .milliseconds(50))
+        controller.handle(.finish, mode: .edit)
+        await controller.waitForDeliveries()
+        #expect(inserter.log == ["insert", "selection", "replace"])
+    }
+
+    @Test func commandShortcutsShowNothing() async throws {
+        let recorder = FakeRecorder()
+        let cleaner = FakeCleaner()
+        let controller = makeController(replies: [.init("x")], recorder: recorder, cleaner: cleaner)
+        var phases: [DictationController.Phase] = []
+        controller.onPhaseChange = { phases.append($0) }
+        controller.handle(.start, mode: .edit)
+        controller.handle(.cancel, mode: .edit)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(phases.isEmpty)
+        #expect(await recorder.isStopped)
+        #expect(await cleaner.warmUps == 0)
+    }
+
+    @Test func aStuckTranscriptionDoesNotBlockTheNextOne() async {
+        let recorder = FakeRecorder()
+        let controller = makeController(
+            replies: [.init("lost", isStuck: true), .init("second")], recorder: recorder,
+            limits: .init(transcription: .milliseconds(400)))
+        for _ in 1...2 {
+            controller.handle(.start)
+            try? await Task.sleep(for: .milliseconds(50))
+            controller.handle(.finish)
+        }
+        await controller.waitForDeliveries()
+        #expect(inserter.inserted == ["second"])
+        #expect(await recorder.isStopped)
+    }
+
+    @Test func aKeyThatIsStuckDownDoesNotRecordForever() async throws {
+        let recorder = FakeRecorder()
+        let controller = makeController(
+            replies: [.init("hello")], recorder: recorder, limits: .init(recording: .milliseconds(200)))
+        controller.handle(.start)
+        try await Task.sleep(for: .milliseconds(600))
+        await controller.waitForDeliveries()
+        #expect(await recorder.isStopped)
+        #expect(inserter.inserted == ["hello"])
+    }
+
+    @Test func startingAgainStopsAForgottenRecording() async throws {
+        let recorder = FakeRecorder()
+        let controller = makeController(replies: [.init("a"), .init("b")], recorder: recorder)
+        controller.handle(.start)
+        controller.handle(.start, mode: .edit)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await recorder.stops == 1)
+    }
+
     @Test func aFailedPasteKeepsTheTranscript() async {
         inserter.error = InsertError.secureField
         let controller = makeController(replies: [.init("kept")])
         var recorded: [String] = []
-        controller.onTranscript = { _, heard, text in recorded = [heard, text] }
+        controller.onTranscript = { recorded = [$0.heard, $0.text] }
         controller.handle(.start)
         controller.handle(.finish)
         await controller.waitForDeliveries()
@@ -102,17 +201,32 @@ struct DictationControllerTests {
 @MainActor
 private final class FakeInserter: TextInserting {
     var inserted: [String] = []
+    var selected: String?
+    var replaced: [String: String] = [:]
+    var log: [String] = []
     var error: (any Error)?
 
     func insert(_ text: String) async throws {
+        log.append("insert")
         if let error { throw error }
         inserted.append(text)
+    }
+
+    func selection() async throws -> Selection? {
+        log.append("selection")
+        return selected.map { Selection(text: $0, app: 1, isReported: true) }
+    }
+
+    func replace(_ selection: Selection, with text: String) async throws {
+        log.append("replace")
+        replaced[selection.text] = text
     }
 }
 
 private actor FakeRecorder: AudioRecording {
     private let error: (any Error)?
-    private(set) var isStopped = false
+    private(set) var stops = 0
+    var isStopped: Bool { stops > 0 }
 
     init(error: (any Error)? = nil) { self.error = error }
 
@@ -123,19 +237,23 @@ private actor FakeRecorder: AudioRecording {
         return AsyncStream { $0.finish() }
     }
 
-    func stop() { isStopped = true }
+    func stop() { stops += 1 }
 }
 
 private struct FakeReply: SpeechSession {
     let reply: String
     let delay: Duration
+    let isStuck: Bool
 
-    init(_ reply: String, delay: Duration = .zero) {
+    init(_ reply: String, delay: Duration = .zero, isStuck: Bool = false) {
         self.reply = reply
         self.delay = delay
+        self.isStuck = isStuck
     }
 
     func text() async throws -> String {
+        // Like the real engine, this doesn't react to being cancelled.
+        if isStuck { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } }
         try await Task.sleep(for: delay)
         return reply
     }

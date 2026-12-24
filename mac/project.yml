@@ -19,8 +19,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.codewithmy.murmur
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_HARDENED_RUNTIME: YES
-        ENABLE_RESOURCE_ACCESS_AUDIO_INPUT: YES
+        CODE_SIGN_ENTITLEMENTS: Murmur.entitlements
         INFOPLIST_KEY_LSUIElement: YES
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Murmur listens while you hold the dictation key and turns your speech into text on this Mac.
   # Compiles the app's sources directly instead of launching the app, so running
@@ -31,7 +32,7 @@ targets:
     sources:
       - MurmurTests
       - path: Murmur
-        excludes: [MurmurApp.swift]
+        excludes: [MurmurApp.swift, AppIcon.icon]
 schemes:
   Murmur:
     build:

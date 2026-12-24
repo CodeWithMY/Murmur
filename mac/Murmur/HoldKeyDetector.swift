@@ -1,6 +1,6 @@
 import Foundation
 
-/// Decides what a press of the dictation key means.
+/// Decides what a press of a hold-to-talk key means.
 /// Pure logic, so it can be tested without real key events.
 struct HoldKeyDetector {
     enum Event {
@@ -15,7 +15,7 @@ struct HoldKeyDetector {
     static let minimumHold: TimeInterval = 0.3
     /// Another key this soon after the press means a shortcut such as ⌥E, not dictation.
     /// Later stray keys are ignored, so they can't throw away a long dictation.
-    static let shortcutWindow: TimeInterval = 0.6
+    var shortcutWindow: TimeInterval = 0.6
 
     private var heldSince: TimeInterval?
 
@@ -30,7 +30,7 @@ struct HoldKeyDetector {
         switch event {
         case .keyDown:
             return nil
-        case .otherKey where time - start > Self.shortcutWindow:
+        case .otherKey where time - start > shortcutWindow:
             return nil
         case .otherKey, .escape:
             heldSince = nil

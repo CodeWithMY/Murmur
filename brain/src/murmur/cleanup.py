@@ -1,15 +1,28 @@
 """Turns a raw speech transcript into the text the speaker meant to write."""
 
-import asyncio
 from collections.abc import Sequence
+from typing import Literal
 
 import anthropic
 
-MODEL = "claude-haiku-5-5"
+from murmur.claude import ClaudeFailed, ask
 
-# Someone is waiting for every request, so ask for the quickest settings.
-SETTINGS = {"thinking": {"type": "disabled"}, "output_config": {"effort": "low"}}
-
+# Someone is waiting for every request, so use the quickest model and settings.
+SETTINGS = {
+    "model": "claude-haiku-5-5",
+    "thinking": {"type": "disabled"},
+    "output_config": {"effort": "low"},
+}
+Style = Literal["automatic", "formal", "casual", "veryCasual"]
+STYLES = {
+    "formal": "Use full capitalisation and punctuation, and end every sentence with a full stop or "
+    "question mark.",
+    "casual": "Use normal capital letters but little punctuation: leave out commas that aren't "
+    "needed, and put no full stop at the end of the message.",
+    "veryCasual": 'Write everything in lowercase, even names, the word "i" and the start of '
+    "sentences, with little punctuation and no full stop at the end of the message. Only "
+    "<dictionary> entries and [[double brackets]] keep their capitals.",
+}
 SYSTEM = """\
 You turn raw speech transcripts into the text the speaker meant to write. Your whole reply is \
 pasted straight into the app they are using, so reply with the finished text and nothing else.
@@ -42,59 +55,33 @@ Match the app the text is going into. This changes tone and layout only, never c
 greeting or sign-off on its own line.
 - Code editors and terminals: literal and precise, with technical terms, commands and file names \
 kept exactly.
-- Anything else: clear, neutral writing.\
+- Anything else: clear, neutral writing.
+If there is a <style>, it is how the speaker wants capitals and punctuation here, and it wins over \
+the tone above. It never changes their words.\
 """
 
 
-class CleanupFailed(Exception):
-    """Cleanup didn't happen. The message is short enough to show the user."""
-
-
 async def clean(
-    client: anthropic.AsyncAnthropic, text: str, app: str, words: Sequence[str] = ()
+    client: anthropic.AsyncAnthropic,
+    text: str,
+    app: str,
+    words: Sequence[str] = (),
+    style: Style = "automatic",
 ) -> str:
-    """Returns the cleaned-up text, or raises CleanupFailed."""
-    word_count = len(text.split())
-    try:
-        async with asyncio.timeout(3 + word_count / 100):
-            response = await client.messages.create(
-                model=MODEL,
-                max_tokens=8000,
-                system=SYSTEM,
-                messages=[{"role": "user", "content": _request(text, app, words)}],
-                **SETTINGS,
-            )
-    except (TimeoutError, anthropic.APITimeoutError) as error:
-        raise CleanupFailed("Claude took too long") from error
-    except anthropic.APIConnectionError as error:
-        raise CleanupFailed("Can't reach Claude") from error
-    except TypeError as error:
-        # How the SDK reports that nobody has ever signed in on this Mac.
-        if "authentication method" not in str(error):
-            raise
-        raise CleanupFailed("Claude sign-in needed") from error
-    except (
-        anthropic.CredentialsError,
-        anthropic.AuthenticationError,
-        anthropic.PermissionDeniedError,
-    ) as error:
-        raise CleanupFailed("Claude sign-in needed") from error
-    except (anthropic.RateLimitError, anthropic.OverloadedError) as error:
-        raise CleanupFailed("Claude is busy") from error
-    except anthropic.APIStatusError as error:
-        out_of_credit = "credit balance" in error.message.lower()
-        raise CleanupFailed("Out of Claude credit" if out_of_credit else "Claude error") from error
-
-    cleaned = "".join(block.text for block in response.content if block.type == "text").strip()
+    """Returns the cleaned-up text, or raises ClaudeFailed."""
+    seconds = 3 + len(text.split()) / 100
+    request = _request(text, app, words, style)
+    cleaned = await ask(client, SYSTEM, request, seconds=seconds, **SETTINGS)
     # Cleaning makes text shorter. Much longer means Claude replied to it instead.
-    is_reply = len(cleaned) > 1.5 * len(text) + 40
-    if response.stop_reason != "end_turn" or not cleaned or is_reply:
-        raise CleanupFailed("Claude couldn't clean that up")
+    if not cleaned or len(cleaned) > 1.5 * len(text) + 40:
+        raise ClaudeFailed("Claude couldn't clean that up")
     return cleaned
 
 
-def _request(text: str, app: str, words: Sequence[str]) -> str:
+def _request(text: str, app: str, words: Sequence[str], style: Style) -> str:
     parts = [f"<app>{app}</app>"]
+    if style in STYLES:
+        parts.append(f"<style>{STYLES[style]}</style>")
     if words:
         parts.append("<dictionary>\n" + "\n".join(words) + "\n</dictionary>")
     parts.append(f"<transcript>\n{text}\n</transcript>")

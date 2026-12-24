@@ -17,9 +17,14 @@ protocol SpeechSession: Sendable {
 }
 
 enum SpeechError: LocalizedError {
-    case unavailable
+    case unavailable, tooSlow
 
-    var errorDescription: String? { "Speech recognition isn't available on this Mac" }
+    var errorDescription: String? {
+        switch self {
+        case .unavailable: "Speech recognition isn't available on this Mac"
+        case .tooSlow: "Speech recognition got stuck. Try again"
+        }
+    }
 }
 
 /// Apple's on-device speech engine. Audio never leaves the Mac.
@@ -31,6 +36,8 @@ actor AppleSpeechEngine: SpeechEngine {
 
     private static let options = SpeechAnalyzer.Options(
         priority: .userInitiated, modelRetention: .processLifetime)
+    /// The best of 0.3, 0.5 and 1 second at rescuing short words with a clipped start.
+    private static let leadIn = 0.5
 
     private var setup: Task<Setup, any Error>?
 
@@ -39,7 +46,9 @@ actor AppleSpeechEngine: SpeechEngine {
     }
 
     func startSession(audio: AsyncStream<AudioChunk>) async throws -> any SpeechSession {
-        let transcriber = Self.makeTranscriber(try await prepare().locale)
+        let setup = try await prepare()
+        let transcriber = Self.makeTranscriber(setup.locale)
+        let silence = AnalyzerInput(buffer: Self.silence(in: setup.format))
         let analyzer = SpeechAnalyzer(modules: [transcriber], options: Self.options)
         let results = Task {
             var text = ""
@@ -47,7 +56,13 @@ actor AppleSpeechEngine: SpeechEngine {
             return text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         let analysis = Task {
-            try await analyzer.analyzeSequence(audio.map { AnalyzerInput(buffer: $0.buffer) })
+            // Without a pause first, a short word at the very start is often missed altogether.
+            _ = try await analyzer.analyzeSequence(
+                AsyncStream {
+                    $0.yield(silence)
+                    $0.finish()
+                })
+            return try await analyzer.analyzeSequence(audio.map { AnalyzerInput(buffer: $0.buffer) })
         }
         return AppleSpeechSession(analyzer: analyzer, analysis: analysis, results: results)
     }
@@ -84,6 +99,16 @@ actor AppleSpeechEngine: SpeechEngine {
         try await analyzer.prepareToAnalyze(in: format)
         await analyzer.cancelAndFinishNow()
         return Setup(locale: locale, format: format)
+    }
+
+    private static func silence(in format: AVAudioFormat) -> AVAudioPCMBuffer {
+        let frames = AVAudioFrameCount(leadIn * format.sampleRate)
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
+        buffer.frameLength = frames
+        for channel in UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList) {
+            if let data = channel.mData { memset(data, 0, Int(channel.mDataByteSize)) }
+        }
+        return buffer
     }
 
     private static func makeTranscriber(_ locale: Locale) -> SpeechTranscriber {

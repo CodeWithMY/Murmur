@@ -30,10 +30,17 @@ class ServerTests(unittest.TestCase):
         response = make_client(create).post("/clean", json=BODY, headers=AUTH)
         self.assertEqual((response.status_code, response.json()), (200, {"text": "Hello"}))
 
+    def test_edits_text(self):
+        block = SimpleNamespace(type="text", text="Bye")
+        create = AsyncMock(return_value=SimpleNamespace(content=[block], stop_reason="end_turn"))
+        body = {"text": "Goodbye", "instruction": "shorter", "app": "Slack"}
+        response = make_client(create).post("/edit", json=body, headers=AUTH)
+        self.assertEqual((response.status_code, response.json()), (200, {"text": "Bye"}))
+
     def test_refuses_callers_without_the_token(self):
         create = AsyncMock()
         for headers in ({}, {"Authorization": "Bearer wrong"}):
-            for path in ("/clean", "/warm"):
+            for path in ("/clean", "/edit", "/warm"):
                 response = make_client(create).post(path, json=BODY, headers=headers)
                 self.assertEqual(response.status_code, 401)
         create.assert_not_called()
@@ -44,10 +51,19 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json(), {"detail": "Claude sign-in needed"})
 
-    def test_warming_up_never_fails(self):
-        retrieve = AsyncMock(side_effect=anthropic.CredentialsError("expired"))
-        response = make_client(AsyncMock(), retrieve).post("/warm", headers=AUTH)
+    def test_warming_up_says_whether_claude_can_be_used(self):
+        response = make_client(AsyncMock(), AsyncMock()).post("/warm", headers=AUTH)
         self.assertEqual(response.status_code, 204)
+        for error, reason in (
+            (anthropic.CredentialsError("expired"), "Claude sign-in needed"),
+            (TypeError("Could not resolve authentication method"), "Claude sign-in needed"),
+            (anthropic.APITimeoutError(None), "Claude took too long"),
+        ):
+            response = make_client(AsyncMock(), AsyncMock(side_effect=error)).post(
+                "/warm", headers=AUTH
+            )
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json(), {"detail": reason})
 
 
 class ProcessTests(unittest.TestCase):

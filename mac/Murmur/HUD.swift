@@ -42,7 +42,10 @@ struct HUDView: View {
             case .idle:
                 EmptyView()
             case .listening:
-                LevelBars(level: CGFloat(controller.level))
+                HStack(spacing: 10) {
+                    if controller.mode == .edit { Image(systemName: "pencil") }
+                    LevelBars(level: CGFloat(controller.level))
+                }
             case .transcribing:
                 ProgressView().controlSize(.small).tint(.white)
             case .message(let text):

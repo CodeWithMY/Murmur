@@ -28,19 +28,14 @@ final class Dictation {
     /// Stops recording and returns what was said.
     func finish() async throws -> String {
         try? await Task.sleep(for: Self.tail)
-        do {
-            let session = try await session.value
-            await recorder.stop()
-            return try await session.text()
-        } catch {
-            await recorder.stop()
-            throw error
-        }
+        // Before anything that could get stuck, so the microphone can't be left on.
+        await recorder.stop()
+        return try await session.value.text()
     }
 
     func cancel() async {
-        let session = try? await session.value
         await recorder.stop()
-        await session?.cancel()
+        session.cancel()
+        try? await session.value.cancel()
     }
 }

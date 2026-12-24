@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 import os
 
 /// A piece of recorded audio. The buffer is freshly allocated by `ChunkConverter`
@@ -8,102 +9,202 @@ struct AudioChunk: @unchecked Sendable {
 }
 
 enum AudioError: LocalizedError {
-    case noMicrophone
+    case noMicrophone, notReady
 
-    var errorDescription: String? { "No microphone found" }
+    var errorDescription: String? {
+        switch self {
+        case .noMicrophone: "No microphone found"
+        case .notReady: "Murmur is still getting ready"
+        }
+    }
 }
 
 protocol AudioRecording: Sendable {
-    /// Starts the microphone. The returned stream ends when `stop()` is called.
+    /// Starts the microphone. The returned stream ends when `stop()` is called. If that has
+    /// already happened, this throws instead, so the microphone can't come on afterwards.
     func start(
         format: AVAudioFormat, onLevel: @escaping @Sendable (Float) -> Void
     ) async throws -> AsyncStream<AudioChunk>
     func stop() async
 }
 
-/// Records the default microphone. Use a new one for each dictation, so it always
-/// picks up the current input device.
+/// Records the default microphone for one dictation.
 actor AudioRecorder: AudioRecording {
-    private let engine = AVAudioEngine()
-    private var sink: TapSink?
+    private var engine = AVAudioEngine()
+    private let tap = Tap()
+    private let onStop: @Sendable () -> Void
+    private var preparedFor: (device: AudioDeviceID, format: AVAudioFormat)?
     private var deviceChanges: Task<Void, Never>?
+    private var isStopped = false
+    /// Stops a faulty device from restarting the microphone over and over.
+    private var restartsLeft = 5
+
+    init(onStop: @escaping @Sendable () -> Void = {}) { self.onStop = onStop }
+
+    deinit { deviceChanges?.cancel() }
+
+    /// Does the slow part of opening the microphone ahead of time, without turning it on.
+    /// Otherwise the first syllable is over before recording begins.
+    func prepare() throws {
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw AudioError.noMicrophone }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { @Sendable [tap] buffer, time in
+            tap.receive(buffer, at: time)
+        }
+        engine.prepare()
+        watchForDeviceChanges()
+        preparedFor = AudioDeviceID.defaultInput.map { ($0, input.inputFormat(forBus: 0)) }
+    }
 
     func start(
         format: AVAudioFormat, onLevel: @escaping @Sendable (Float) -> Void
     ) throws -> AsyncStream<AudioChunk> {
+        guard !isStopped else { throw AudioError.notReady }
         let (stream, continuation) = AsyncStream.makeStream(of: AudioChunk.self)
-        let sink = TapSink(
-            converter: ChunkConverter(to: format), continuation: continuation, onLevel: onLevel)
-        self.sink = sink
-        try startEngine(feeding: sink)
-
-        // Bluetooth headsets switch audio mode when their microphone opens, which stops
-        // the engine. Restart it so the rest of the sentence isn't lost.
-        let changes = NotificationCenter.default
-            .notifications(named: .AVAudioEngineConfigurationChange, object: engine)
-            .map { _ in () }
-        deviceChanges = Task { [weak self] in
-            for await _ in changes { await self?.restart() }
+        tap.connect(
+            Tap.Sink(converter: ChunkConverter(to: format), continuation: continuation, onLevel: onLevel))
+        if !isStillPrepared { try reset() }
+        do {
+            try engine.start()
+        } catch {
+            try reset()
+            try engine.start()
         }
         return stream
     }
 
     func stop() {
+        guard !isStopped else { return }
+        isStopped = true
         deviceChanges?.cancel()
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
-        sink?.finish()
-        sink = nil
+        tap.finish()
+        onStop()
     }
 
-    private func startEngine(feeding sink: TapSink) throws {
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw AudioError.noMicrophone }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { @Sendable buffer, _ in
-            sink.receive(buffer)
+    /// False if the user has since plugged in, unplugged or reconfigured a microphone.
+    /// Starting with an outdated format would crash.
+    private var isStillPrepared: Bool {
+        guard let preparedFor else { return false }
+        return preparedFor.device == .defaultInput
+            && preparedFor.format == engine.inputNode.inputFormat(forBus: 0)
+    }
+
+    private func reset() throws {
+        engine = AVAudioEngine()
+        try prepare()
+    }
+
+    private func watchForDeviceChanges() {
+        deviceChanges?.cancel()
+        let changes = NotificationCenter.default
+            .notifications(named: .AVAudioEngineConfigurationChange, object: engine)
+            .map { _ in () }
+        deviceChanges = Task { [weak self] in
+            for await _ in changes { await self?.deviceChanged() }
         }
-        engine.prepare()
-        try engine.start()
     }
 
-    private func restart() {
-        guard let sink else { return }
+    /// Bluetooth headsets switch audio mode when their microphone opens, which stops the engine.
+    /// Restart it so the rest of the sentence isn't lost.
+    private func deviceChanged() {
+        // A change that matters stops the engine. Don't interrupt the user for any other.
+        guard !engine.isRunning, !isStopped else { return }
+        Logger.murmur.notice("Audio device changed")
+        preparedFor = nil
+        guard tap.isConnected, restartsLeft > 0 else { return }
+        restartsLeft -= 1
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         do {
-            try startEngine(feeding: sink)
+            // A new engine, because the old one can hold on to the previous device's format,
+            // and recording with the wrong format crashes.
+            try reset()
+            try engine.start()
         } catch {
             Logger.murmur.error("Microphone restart failed: \(error.localizedDescription)")
         }
     }
 }
 
-/// Receives audio on the system's audio thread and passes it on in the engine's format.
-private final class TapSink: @unchecked Sendable {
-    private let lock = NSLock()
-    private let converter: ChunkConverter
-    private let continuation: AsyncStream<AudioChunk>.Continuation
-    private let onLevel: @Sendable (Float) -> Void
+/// Hands out recorders, keeping the next one prepared while nothing is being recorded.
+@MainActor
+final class RecorderSupply {
+    private var next: AudioRecorder?
 
-    init(
-        converter: ChunkConverter, continuation: AsyncStream<AudioChunk>.Continuation,
-        onLevel: @escaping @Sendable (Float) -> Void
-    ) {
-        self.converter = converter
-        self.continuation = continuation
-        self.onLevel = onLevel
+    func take() -> AudioRecorder {
+        defer { next = nil }
+        return next ?? makeRecorder()
     }
 
-    func receive(_ buffer: AVAudioPCMBuffer) {
+    private func makeRecorder() -> AudioRecorder {
+        AudioRecorder(onStop: { [weak self] in Task { await self?.refill() } })
+    }
+
+    func refill() async {
+        guard next == nil else { return }
+        let recorder = makeRecorder()
+        next = recorder
+        // If this fails, `start` tries again and reports it.
+        try? await recorder.prepare()
+    }
+}
+
+extension AudioDeviceID {
+    static var defaultInput: AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var device = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device)
+        return status == noErr && device != kAudioObjectUnknown ? device : nil
+    }
+}
+
+/// Receives audio on the system's audio thread and passes it on once connected.
+private final class Tap: @unchecked Sendable {
+    struct Sink {
+        let converter: ChunkConverter
+        let continuation: AsyncStream<AudioChunk>.Continuation
+        let onLevel: @Sendable (Float) -> Void
+    }
+
+    private let lock = NSLock()
+    private var sink: Sink?
+    private var connected = AVAudioTime.seconds(forHostTime: mach_absolute_time())
+    private var hasAudio = false
+
+    var isConnected: Bool { lock.withLock { sink != nil } }
+
+    func connect(_ sink: Sink) {
         lock.withLock {
-            if let chunk = converter.convert(buffer) { continuation.yield(chunk) }
+            self.sink = sink
+            connected = AVAudioTime.seconds(forHostTime: mach_absolute_time())
         }
-        onLevel(buffer.loudness)
+    }
+
+    func receive(_ buffer: AVAudioPCMBuffer, at time: AVAudioTime) {
+        let onLevel = lock.withLock {
+            if !hasAudio, time.isHostTimeValid {
+                hasAudio = true
+                let delay = Int((AVAudioTime.seconds(forHostTime: time.hostTime) - connected) * 1000)
+                Logger.murmur.notice("Microphone opened after \(delay) ms")
+            }
+            if let sink, let chunk = sink.converter.convert(buffer) { sink.continuation.yield(chunk) }
+            return sink?.onLevel
+        }
+        onLevel?(buffer.loudness)
     }
 
     func finish() {
-        lock.withLock { continuation.finish() }
+        lock.withLock {
+            sink?.continuation.finish()
+            sink = nil
+        }
     }
 }
 

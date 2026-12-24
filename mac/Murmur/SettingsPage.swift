@@ -1,0 +1,146 @@
+import ServiceManagement
+import SwiftData
+import SwiftUI
+
+struct SettingsPage: View {
+    let keys: HoldKeys
+    let plan: ClaudePlan
+    @Environment(\.modelContext) private var context
+    @AppStorage(TextPolisher.cleanUpKey) private var isCleanupOn = true
+    @AppStorage(Library.keepHistoryKey) private var keepHistory = true
+    @AppStorage(Library.keepInsightsKey) private var keepInsights = true
+    @State private var isConfirmingReset = false
+
+    var body: some View {
+        Form {
+            Section("Keys to hold") {
+                KeyPicker(title: "Dictate", mode: .dictate, keys: keys)
+                KeyPicker(title: "Edit selected text", mode: .edit, keys: keys)
+                if keys.dictate == .globe || keys.edit == .globe { GlobeKeyHint() }
+            }
+            Section("Cleanup") {
+                Toggle(isOn: $isCleanupOn) {
+                    Text("Clean up what I say")
+                    Text("Removes “um”s and repeats, and applies corrections such as “no wait, Friday”. "
+                        + "Free, and everything stays on this Mac.")
+                }
+                if isCleanupOn, !AppleModel.isAvailable {
+                    Label("Longer corrections need Apple Intelligence, which is off in System Settings.",
+                        systemImage: "info.circle")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Section("Voice edits") {
+                PlanStatus(plan: plan)
+                Text("Edits run through Claude Code and use your Claude plan's normal limits. Murmur never uses paid "
+                    + "API access. Claude gets the text you select, what you ask for, the app's name and "
+                    + "your dictionary words, but never your voice.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section("General") {
+                LoginToggle()
+                Toggle("Keep history for \(Library.historyDays) days", isOn: $keepHistory)
+                Toggle(isOn: $keepInsights) {
+                    Text("Keep Insights")
+                    Text("Counts, times and app names. Never what you said.")
+                }
+                LabeledContent("Start Insights again from zero") {
+                    Button("Reset…", role: .destructive) { isConfirmingReset = true }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .contentMargins(.top, 0, for: .scrollContent)
+        // Lines the form up with the page title. It never gets wider than this by itself.
+        .padding(.horizontal, 12).frame(maxWidth: 768)
+        .confirmationDialog("Reset Insights?", isPresented: $isConfirmingReset) {
+            Button("Reset", role: .destructive) {
+                try? context.delete(model: Activity.self)
+                try? context.save()
+            }
+        } message: {
+            Text("This deletes your streak and totals, and can't be undone. Your history is kept.")
+        }
+    }
+}
+
+private struct KeyPicker: View {
+    let title: String
+    let mode: DictationController.Mode
+    let keys: HoldKeys
+
+    var body: some View {
+        Picker(title, selection: Binding { keys[mode] } set: { keys.use($0, for: mode) }) {
+            ForEach(HoldKey.allCases) { Text($0.name).tag($0) }
+        }
+    }
+}
+
+/// macOS can also open the emoji picker or its own dictation with this key.
+private struct GlobeKeyHint: View {
+    var body: some View {
+        LabeledContent {
+            Button("Keyboard Settings…") {
+                NSWorkspace.shared.open(
+                    URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
+            }
+        } label: {
+            Text("Set “Press 🌐 key to” to “Do Nothing”, or macOS will react to it too.")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Shows whether voice edits work, and what to do if they don't.
+struct PlanStatus: View {
+    let plan: ClaudePlan
+
+    var body: some View {
+        LabeledContent {
+            if case .problem = plan.state {
+                Button("How to Set Up…") { NSWorkspace.shared.open(ClaudePlan.installPage) }
+            }
+            Button("Check Again") { Task { await plan.check() } }
+        } label: {
+            switch plan.state {
+            case .checking:
+                Label("Checking…", systemImage: "ellipsis.circle").foregroundStyle(.secondary)
+            case .ready(let name):
+                Label("Included in your Claude \(name) plan", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            case .problem(let reason):
+                Label(reason, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Text("Open Terminal, run “claude”, sign in with your Claude account, then check again.")
+            }
+        }
+        .task { await plan.check() }
+    }
+}
+
+struct LoginToggle: View {
+    @State private var status = SMAppService.mainApp.status
+    @State private var problem: String?
+
+    var body: some View {
+        Toggle("Open Murmur when you log in", isOn: Binding { status == .enabled } set: { set($0) })
+            .onAppear { status = SMAppService.mainApp.status }
+        if status == .requiresApproval {
+            LabeledContent("macOS needs you to allow this") {
+                Button("Open Settings…") { SMAppService.openSystemSettingsLoginItems() }
+            }
+        } else if let problem {
+            Text(problem).font(.callout).foregroundStyle(.orange)
+        }
+    }
+
+    private func set(_ isOn: Bool) {
+        problem = nil
+        do {
+            if isOn { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            problem = error.localizedDescription
+        }
+        status = SMAppService.mainApp.status
+    }
+}

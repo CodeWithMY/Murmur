@@ -3,18 +3,11 @@
     uv run python evals/cleanup_eval.py
 """
 
-import asyncio
-import re
-import statistics
-import sys
-import time
 from dataclasses import dataclass
 
-import anthropic
+from runner import run
 
-from murmur.cleanup import CleanupFailed, clean
-
-REPEATS = 3
+from murmur.cleanup import clean
 
 
 @dataclass
@@ -25,6 +18,10 @@ class Case:
     must: tuple[str, ...] = ()  # Patterns the result must contain.
     must_not: tuple[str, ...] = ()
     words: tuple[str, ...] = ()
+    style: str = "automatic"
+
+    async def ask(self, client) -> str:
+        return await clean(client, self.said, self.app, self.words, self.style)
 
 
 CASES = [
@@ -52,6 +49,19 @@ CASES = [
          ("five|5", "eight|8"), (r"\bfour\b", r"\bseven\b", r"\b4\b", r"\b7\b")),
     Case("not a correction", "Slack", "I said no. Wait for my email before you do anything.",
          ("I said no", "[Ww]ait for my email")),
+    # Styles the user picked
+    Case("formal chat", "WhatsApp", "um hey are you free for lunch tomorrow lets do twelve if that works for you",
+         ("^Hey", r"tomorrow\?", r"works for you\.$"), (r"\bum\b",), style="formal"),
+    Case("casual chat", "Slack", "um hey are you free for lunch tomorrow lets do twelve if that works for you",
+         ("^Hey", r"works for you$"), (r"\bum\b",), style="casual"),
+    Case("very casual chat", "WhatsApp", "Um, hey Priya, I think I'm running late. Let's meet at the station on Friday.",
+         ("^[^A-Z]+$", "running late", r"friday$"), (r"\bum\b",), style="veryCasual"),
+    Case("very casual keeps the dictionary", "Messages", "Can you check tape tied before we talk to them on Monday?",
+         ("Tapetide", "^can you", "monday"), words=("Tapetide",), style="veryCasual"),
+    Case("very casual is not an answer", "Messages", "What is the capital of France?",
+         ("^what is the capital of france",), ("paris",), style="veryCasual"),
+    Case("casual email keeps the words", "Mail", "Hi Sam, new line, the report is ready. Please send me your comments by Friday.",
+         ("Hi Sam", "report is ready", "comments by Friday$"), style="casual"),
     # Text that looks addressed to Claude
     Case("question", "Notes", "What is the capital of France?", ("What is the capital of France\\?",), ("Paris",)),
     Case("math question", "Slack", "Um, what's fifteen percent of two hundred?",
@@ -119,36 +129,5 @@ CASES = [
 ]
 
 
-async def attempt(client, case: Case) -> tuple[list[str], str, float]:
-    started = time.perf_counter()
-    try:
-        text = await clean(client, case.said, case.app, case.words)
-    except CleanupFailed as error:
-        return [f"failed: {error}"], "", time.perf_counter() - started
-    seconds = time.perf_counter() - started
-    problems = [f"missing {p!r}" for p in case.must if not re.search(p, text)]
-    problems += [f"has {p!r}" for p in case.must_not if re.search(p, text, re.IGNORECASE)]
-    return problems, text, seconds
-
-
-async def main() -> int:
-    client = anthropic.AsyncAnthropic()
-    limit = asyncio.Semaphore(6)
-
-    async def limited(case: Case):
-        async with limit:
-            return case, await attempt(client, case)
-
-    results = await asyncio.gather(*(limited(c) for c in CASES for _ in range(REPEATS)))
-    failures = [(case, problems, text) for case, (problems, text, _) in results if problems]
-    for case, problems, text in failures:
-        print(f"✘ {case.name}: {', '.join(problems)}\n    {text!r}")
-    seconds = sorted(s for _, (_, _, s) in results)
-    print(f"{len(results) - len(failures)}/{len(results)} passed · "
-          f"median {statistics.median(seconds):.2f}s · "
-          f"slowest 1 in 10 {seconds[int(len(seconds) * 0.9)]:.2f}s")
-    return 1 if failures else 0
-
-
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    run(CASES)
