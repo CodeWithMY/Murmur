@@ -13,16 +13,16 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
 struct HoldKeyTests {
     private let defaults = MemoryDefaults()
 
-    @Test func startsWithOptionAndCommand() {
+    @Test func startsWithGlobeAndCommand() {
         let keys = HoldKeys(defaults: defaults)
-        #expect(keys.dictate == .rightOption)
+        #expect(keys.dictate == .globe)
         #expect(keys.edit == .rightCommand)
     }
 
     @Test func choicesAreRemembered() {
-        HoldKeys(defaults: defaults).use(.globe, for: .dictate)
+        HoldKeys(defaults: defaults).use(.rightOption, for: .dictate)
         let keys = HoldKeys(defaults: defaults)
-        #expect(keys.dictate == .globe)
+        #expect(keys.dictate == .rightOption)
         #expect(keys.edit == .rightCommand)
     }
 
@@ -30,9 +30,9 @@ struct HoldKeyTests {
         let keys = HoldKeys(defaults: defaults)
         keys.use(.rightCommand, for: .dictate)
         #expect(keys.dictate == .rightCommand)
-        #expect(keys.edit == .rightOption)
+        #expect(keys.edit == .globe)
         keys.use(.rightCommand, for: .edit)
-        #expect(keys.dictate == .rightOption)
+        #expect(keys.dictate == .globe)
         #expect(keys.edit == .rightCommand)
     }
 

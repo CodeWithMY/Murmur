@@ -1,6 +1,6 @@
 # Murmur for Mac
 
-Hold Right Option (⌥), speak, and release. The text is pasted at your cursor, with filler
+Hold fn (🌐), speak, and release. The text is pasted at your cursor, with filler
 words removed and spoken corrections applied.
 
 To change text you've already written, select it, hold Right Command (⌘) and say what to do, such as
@@ -23,6 +23,8 @@ Opening Murmur shows its window. It keeps running in the menu bar when you close
 A guide opens the first time Murmur runs, and whenever it's missing a permission.
 
 - Murmur needs Microphone (to hear you) and Accessibility (to see the key and paste).
+- macOS also reacts to fn unless **System Settings > Keyboard > Press 🌐 key to** is "Do Nothing". On a
+  keyboard without fn, choose another key in Murmur's settings.
 - A recording ends by itself after 10 minutes, in case the key gets stuck.
 - Press Escape while holding to cancel. Quick taps, and shortcuts such as ⌥E and ⌘C, are ignored.
 

@@ -51,8 +51,12 @@ final class HotkeyMonitor {
         }
     }
 
+    /// Some keyboards also send this as an ordinary key when the Globe key is pressed.
+    private static let globeKeyPress = 179
+
     static func meaning(of event: NSEvent, for key: HoldKey) -> HoldKeyDetector.Event? {
         let code = Int(event.keyCode)
+        if code == globeKeyPress { return nil }
         if event.type == .keyDown { return code == kVK_Escape ? .escape : .otherKey }
 
         let hasOtherModifiers = !event.modifierFlags.isDisjoint(with: key.otherModifiers)

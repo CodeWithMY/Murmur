@@ -7,7 +7,7 @@ struct HotkeyMonitorTests {
     private static let rightOption: UInt64 = 0x40, rightCommand: UInt64 = 0x10
     private static let leftOption: UInt64 = 0x20, leftCommand: UInt64 = 0x08
 
-    /// What the monitor does while Right Option is held for 1.2 seconds and then released.
+    /// What the monitor does while the Globe key is held for 1.2 seconds and then released.
     private func actions(
         whileSystemSays isKeyDown: @escaping (TimeInterval) -> Bool, sendsRelease: Bool = true
     ) async throws -> [HoldKeyDetector.Action] {
@@ -17,11 +17,12 @@ struct HotkeyMonitorTests {
             keys: HoldKeys(defaults: MemoryDefaults()),
             isKeyDown: { _ in isKeyDown(ProcessInfo.processInfo.systemUptime - pressed) },
             onAction: { action, _ in actions.append(action) })
-        monitor.handle(try key(kVK_RightOption, .maskAlternate, device: Self.rightOption))
+        monitor.handle(try key(kVK_Function, .maskSecondaryFn))
+        monitor.handle(try key(179, .maskSecondaryFn, isModifier: false))
         try await Task.sleep(for: .milliseconds(1200))
         if sendsRelease {
             #expect(actions == [.start])
-            monitor.handle(try key(kVK_RightOption))
+            monitor.handle(try key(kVK_Function))
         }
         return actions
     }
@@ -81,6 +82,7 @@ struct HotkeyMonitorTests {
 
     @Test func changingTheKeyWhileHoldingItStillStopsTheMicrophone() throws {
         let keys = HoldKeys(defaults: MemoryDefaults())
+        keys.use(.rightOption, for: .dictate)
         var actions: [HoldKeyDetector.Action] = []
         let monitor = HotkeyMonitor(keys: keys, isKeyDown: { _ in true }) { action, _ in
             actions.append(action)

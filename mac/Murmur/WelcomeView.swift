@@ -31,6 +31,7 @@ struct WelcomeView: View {
                         title: "Accessibility", reason: "To notice the key and paste your words.",
                         isGranted: permissions.accessibility
                     ) { permissions.requestAccessibility() }
+                    if keys.dictate == .globe || keys.edit == .globe { GlobeKeyStatus() }
                 }
                 Section("Voice edits (optional)") {
                     PlanStatus(plan: plan)

@@ -5,7 +5,7 @@ import Observation
 /// A key that can be held down to talk. The Option, Command and Control keys on the left aren't
 /// offered, because people use those for shortcuts all the time.
 enum HoldKey: String, CaseIterable, Identifiable {
-    case rightOption, rightCommand, rightControl, globe
+    case globe, rightOption, rightCommand, rightControl
 
     var id: Self { self }
 
@@ -14,7 +14,7 @@ enum HoldKey: String, CaseIterable, Identifiable {
         case .rightOption: "Right Option (⌥)"
         case .rightCommand: "Right Command (⌘)"
         case .rightControl: "Right Control (⌃)"
-        case .globe: "Globe (🌐 fn)"
+        case .globe: "fn (🌐)"
         }
     }
 
@@ -56,6 +56,14 @@ enum HoldKey: String, CaseIterable, Identifiable {
         CGEventSource.flagsState(.combinedSessionState).rawValue & UInt64(modifier.rawValue) != 0
     }
 
+    /// Whether macOS leaves the Globe key alone. Unless the user chose "Do Nothing" for it in Keyboard
+    /// settings, macOS opens the emoji picker, its own dictation or another keyboard layout.
+    static var isGlobeFree: Bool {
+        let app = "com.apple.HIToolbox" as CFString
+        CFPreferencesAppSynchronize(app)
+        return CFPreferencesCopyAppValue("AppleFnUsageType" as CFString, app) as? Int == 0
+    }
+
     /// Command and Control are for shortcuts, so any other key means that's what the press was.
     var isForShortcuts: Bool { self == .rightCommand || self == .rightControl }
 }
@@ -72,10 +80,10 @@ final class HoldKeys {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let dictate = Self.saved("dictateKey", in: defaults) ?? .rightOption
+        let dictate = Self.saved("dictateKey", in: defaults) ?? .globe
         let edit = Self.saved("editKey", in: defaults) ?? .rightCommand
         self.dictate = dictate
-        self.edit = edit != dictate ? edit : dictate == .rightCommand ? .rightOption : .rightCommand
+        self.edit = edit != dictate ? edit : dictate == .rightCommand ? .globe : .rightCommand
     }
 
     subscript(mode: Mode) -> HoldKey {

@@ -16,7 +16,7 @@ struct SettingsPage: View {
             Section("Keys to hold") {
                 KeyPicker(title: "Dictate", mode: .dictate, keys: keys)
                 KeyPicker(title: "Edit selected text", mode: .edit, keys: keys)
-                if keys.dictate == .globe || keys.edit == .globe { GlobeKeyHint() }
+                if keys.dictate == .globe || keys.edit == .globe { GlobeKeyStatus() }
             }
             Section("Cleanup") {
                 Toggle(isOn: $isCleanupOn) {
@@ -77,17 +77,32 @@ private struct KeyPicker: View {
     }
 }
 
-/// macOS can also open the emoji picker or its own dictation with this key.
-private struct GlobeKeyHint: View {
+/// Shows whether macOS also reacts to the Globe key, and where to change that.
+struct GlobeKeyStatus: View {
+    @State private var isFree = HoldKey.isGlobeFree
+
     var body: some View {
         LabeledContent {
-            Button("Keyboard Settings…") {
-                NSWorkspace.shared.open(
-                    URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
+            if isFree {
+                Label("Ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            } else {
+                Button("Keyboard Settings…") {
+                    NSWorkspace.shared.open(
+                        URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
+                }
             }
         } label: {
-            Text("Set “Press 🌐 key to” to “Do Nothing”, or macOS will react to it too.")
-                .font(.callout).foregroundStyle(.secondary)
+            Text("\(HoldKey.globe.name) key")
+            Text(
+                isFree
+                    ? "macOS leaves this key to Murmur."
+                    : "Set “Press 🌐 key to” to “Do Nothing”, or macOS will react to it too.")
+        }
+        .task {
+            while !Task.isCancelled {
+                isFree = HoldKey.isGlobeFree
+                try? await Task.sleep(for: .seconds(1))
+            }
         }
     }
 }
