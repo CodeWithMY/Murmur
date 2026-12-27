@@ -7,37 +7,15 @@ import Testing
 struct AppleSpeechEngineTests {
     private let engine = AppleSpeechEngine()
 
-    /// Feeds in a recording in 100 ms pieces, as the microphone does.
-    private func startSession(playing name: String, atLiveSpeed: Bool = false) async throws
-        -> any SpeechSession
-    {
-        let url = try #require(Bundle(for: BundleMarker.self).url(forResource: name, withExtension: nil))
-        let file = try AVAudioFile(forReading: url)
-        let converter = ChunkConverter(to: try await engine.audioFormat())
-        let (audio, continuation) = AsyncStream.makeStream(of: AudioChunk.self)
-        let session = try await engine.startSession(audio: audio)
-
-        let frames: AVAudioFrameCount = 4800  // 100 ms at 48 kHz
-        while file.framePosition < file.length {
-            let buffer = try #require(
-                AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames))
-            try file.read(into: buffer, frameCount: frames)
-            if let chunk = converter.convert(buffer) { continuation.yield(chunk) }
-            if atLiveSpeed { try await Task.sleep(for: .milliseconds(100)) }
-        }
-        continuation.finish()
-        return session
-    }
-
     /// The microphone opens slightly after the key is pressed, so the first 0.12 seconds are missing.
     @Test(arguments: [("clipped-yes.wav", "yes"), ("clipped-thanks.wav", "thanks")])
     func hearsOneWordWithAClippedStart(file: String, word: String) async throws {
-        let text = try await startSession(playing: file).text()
+        let text = try await engine.startSession(playing: file).text()
         #expect(text.lowercased().contains(word))
     }
 
     @Test func transcribesAudioArrivingAtLiveSpeed() async throws {
-        let session = try await startSession(playing: "review.m4a", atLiveSpeed: true)
+        let session = try await engine.startSession(playing: "review.m4a", atLiveSpeed: true)
 
         let clock = ContinuousClock()
         var text = ""
@@ -62,6 +40,30 @@ struct AppleSpeechEngineTests {
         let session = try await engine.startSession(audio: audio)
         continuation.finish()
         await session.cancel()
+    }
+}
+
+extension SpeechEngine {
+    /// Feeds in a recording in 100 ms pieces, as the microphone does.
+    func startSession(playing name: String, atLiveSpeed: Bool = false) async throws
+        -> any SpeechSession
+    {
+        let url = try #require(Bundle(for: BundleMarker.self).url(forResource: name, withExtension: nil))
+        let file = try AVAudioFile(forReading: url)
+        let converter = ChunkConverter(to: try await audioFormat())
+        let (audio, continuation) = AsyncStream.makeStream(of: AudioChunk.self)
+        let session = try await startSession(audio: audio)
+
+        let frames: AVAudioFrameCount = 4800  // 100 ms at 48 kHz
+        while file.framePosition < file.length {
+            let buffer = try #require(
+                AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames))
+            try file.read(into: buffer, frameCount: frames)
+            if let chunk = converter.convert(buffer) { continuation.yield(chunk) }
+            if atLiveSpeed { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        continuation.finish()
+        return session
     }
 }
 

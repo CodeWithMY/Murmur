@@ -83,21 +83,40 @@ enum Tidy {
             .map { capitalized(String($0)) }.joined(separator: "\n")
     }
 
-    /// Speech recognition writes 4:30 as 430.
+    /// Speech recognition writes 4:30 as 430 or 4.30.
     static func withTimes(_ text: String) -> String {
-        replace(
-            #"\b(at|by|until|till|before|after|around) ([1-9]|1[0-2])([0-5][05])\b(?=[.,!?\n]|$| (?:am|pm|on|and|or|today|tonight|tomorrow|in|if|for|with|to|but|please|so|then|instead)\b)"#,
+        sentences(in: text).map { sentence in
+            let space = sentence.reversed().prefix(while: \.isWhitespace).reversed()
+            return withTimesInSentence(String(sentence.dropLast(space.count))) + String(space)
+        }.joined()
+    }
+
+    private static func withTimesInSentence(_ text: String) -> String {
+        // "Bought at 4.30" is a price.
+        let isAboutPrices = text.contains(
+            /\b(?:price|priced|rate|ratio|bought|buy|sold|sell|share|shares|stock|trading|trades?|closed|opened|rupees|dollars|percent|points?)\b/
+                .ignoresCase())
+        let dot = isAboutPrices ? "" : #"|(?<!by )(?:[1-9]|1[0-2])\.[0-5][05]"#
+        return replace(
+            #"\b(at|by|until|till|before|after|around) ((?:[1-9]|1[0-2])[0-5][05]\#(dot))\b(?=[.,!?\n]|$| (?:am|pm|on|and|or|today|tonight|tomorrow|in|if|for|with|to|but|please|so|then|instead)\b)"#,
             in: text
-        ) { "\($0[1] ?? "") \($0[2] ?? ""):\($0[3] ?? "")" }
+        ) { match in
+            let time = (match[2] ?? "").replacing(".", with: "")
+            return "\(match[1] ?? "") \(time.dropLast(2)):\(time.suffix(2))"
+        }
     }
 
     static func laidOutAsEmail(_ text: String) -> String {
         guard !text.contains("\n") else { return text }
         var text = text
-        if let match = text.firstMatch(
-            of: /^((?:Hi|Hello|Hey|Dear|Good (?:morning|afternoon|evening))(?: \p{Lu}[\p{L}.]*){0,3})[,.] (?=\S)/)
-        {
-            text = "\(match.1),\n\n" + capitalized(String(text[match.range.upperBound...]))
+        let greeting = "(?:Hi|Hello|Hey|Dear|Good (?:morning|afternoon|evening))"
+        let name = #"(?: \p{Lu}[\p{L}.]*)"#
+        // Whisper can leave out the comma, as in "Hi Rahul thanks for calling".
+        text = text.replacingOccurrences(
+            of: #"^(?:(\#(greeting)\#(name){0,3})[,.] (?=\S)|(\#(greeting)\#(name){1,3}) (?=\p{Ll}))"#,
+            with: "$1$2,\n\n", options: .regularExpression)
+        if let start = text.range(of: "\n\n") {
+            text = text[..<start.upperBound] + capitalized(String(text[start.upperBound...]))
         }
         if let match = text.firstMatch(
             of: /(?<end>[.!?]),? ((?:Best|Kind|Warm)(?: regards| wishes)?|Regards|Thanks|Many thanks|Thank you|Cheers|Sincerely)[,.]? (\p{Lu}[\p{L}]*(?: \p{Lu}[\p{L}]*)?)\.?$/)

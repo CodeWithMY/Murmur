@@ -61,7 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
     private var waitingWindow: String?
-    private let engine = AppleSpeechEngine()
+    private let engine: any SpeechEngine
+    private let whisper = WhisperModel.Files.inApp.map(WhisperModel.init)
     private let polisher: TextPolisher
     private let recorders = RecorderSupply()
     private let hud: HUDPanel
@@ -78,6 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cleaner: LocalCleaner(), editor: claude,
             isCleanupOn: { defaults.bool(forKey: TextPolisher.cleanUpKey) },
             rules: { [library] in library.rules }, style: { [styles] in styles.style(for: $0) })
+        let apple = AppleSpeechEngine()
+        engine = whisper.map { [library] in
+            WhisperEngine(apple: apple, whisper: $0, words: { library.rules.words })
+        } ?? apple
         let controller = DictationController(
             engine: engine, polisher: polisher, inserter: PasteInserter(),
             isForShortcuts: { [keys] in keys[$0].isForShortcuts },
@@ -109,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Load the speech and language models now, so the first dictation isn't slow.
         Task { _ = try? await engine.audioFormat() }
+        Task { try? await whisper?.load() }
         Task { await polisher.warmUp(for: .dictate) }
         if !defaults.bool(forKey: Library.hasStartedInsightsKey) {
             library.startInsights()
@@ -130,6 +136,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
         return false
     }
+
+    func applicationWillTerminate(_ notification: Notification) { whisper?.close() }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
 

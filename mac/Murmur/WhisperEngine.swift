@@ -1,0 +1,151 @@
+import AVFoundation
+import os
+
+/// Uses Whisper for its accuracy, and Apple's engine as a check on it.
+///
+/// Whisper makes up words when nobody is speaking, and now and then leaves out a sentence or repeats
+/// one. Apple's engine doesn't, so its text is used if the two are very different, and also if
+/// Whisper fails or takes too long.
+struct WhisperEngine: SpeechEngine {
+    let apple: any SpeechEngine
+    let whisper: WhisperModel
+    /// How long to wait for Whisper once Apple's engine has finished.
+    var limit = Duration.seconds(4)
+    /// Names and terms to listen for.
+    let words: @MainActor @Sendable () -> [String]
+
+    func audioFormat() async throws -> AVAudioFormat {
+        try await apple.audioFormat()
+    }
+
+    func startSession(audio: AsyncStream<AudioChunk>) async throws -> any SpeechSession {
+        let (forApple, toApple) = AsyncStream.makeStream(of: AudioChunk.self)
+        let (forWhisper, toWhisper) = AsyncStream.makeStream(of: AudioChunk.self)
+        let copying = Task {
+            for await chunk in audio {
+                toApple.yield(chunk)
+                toWhisper.yield(chunk)
+            }
+            toApple.finish()
+            toWhisper.finish()
+        }
+        let words = await words()
+        let better = Task { [whisper] in
+            try await whisper.load()
+            return try await Self.transcribe(forWhisper) { samples, before in
+                try await whisper.text(of: samples, words: words, after: before)
+            }
+        }
+        do {
+            let session = try await apple.startSession(audio: forApple)
+            return WhisperSession(apple: session, better: better, limit: limit)
+        } catch {
+            copying.cancel()
+            better.cancel()
+            throw error
+        }
+    }
+
+    /// Transcribes long speech in pieces while the user is still talking. That keeps the wait at the
+    /// end short, and Whisper is much less accurate on more than 30 seconds at once.
+    static func transcribe(
+        _ audio: AsyncStream<AudioChunk>, text: (_ samples: [Float], _ before: String) async throws -> String
+    ) async throws -> String {
+        let format = AVAudioFormat(
+            commonFormat: .pcmFormatFloat32, sampleRate: WhisperModel.sampleRate, channels: 1,
+            interleaved: false)!
+        let converter = ChunkConverter(to: format)
+        var samples: [Float] = []
+        var result = ""
+        func add(_ piece: [Float]) async throws {
+            try Task.checkCancellation()
+            let new = try await text(piece, result)
+            if !new.isEmpty { result += (result.isEmpty ? "" : " ") + new }
+        }
+        for await chunk in audio {
+            guard let buffer = converter.convert(chunk.buffer)?.buffer, let data = buffer.floatChannelData
+            else { continue }
+            samples += UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength))
+            if let end = pause(in: samples) {
+                try await add(Array(samples[..<end]))
+                samples.removeFirst(end)
+            }
+        }
+        if !samples.isEmpty { try await add(samples) }
+        return result
+    }
+
+    /// Where to split, once there's enough audio: the quietest moment from 14 to 24 seconds in.
+    static func pause(in samples: [Float]) -> Int? {
+        let second = Int(WhisperModel.sampleRate)
+        guard samples.count >= 24 * second else { return nil }
+        let length = second / 5
+        let quietest = stride(from: 14 * second, through: 24 * second - length, by: length / 4).min {
+            loudness($0) < loudness($1)
+        }
+        func loudness(_ start: Int) -> Float {
+            samples[start..<(start + length)].reduce(0) { $0 + $1 * $1 }
+        }
+        return quietest.map { $0 + length / 2 }
+    }
+
+    /// Whether Whisper's text is about as long as what Apple's engine heard.
+    static func isPlausible(_ better: String, insteadOf heard: String) -> Bool {
+        let (count, expected) = (better.wordCount, heard.wordCount)
+        // Whisper sometimes hears a name in "new line".
+        guard commands(in: better) >= commands(in: heard) else { return false }
+        return count > 0 && count * 3 + 6 >= expected * 2 && count <= expected * 2 + 3
+    }
+}
+
+extension WhisperEngine {
+    private static func commands(in text: String) -> Int {
+        text.matches(of: /\b(?:new|next) (?:line|paragraph)\b|\bscratch that\b/.ignoresCase()).count
+    }
+
+    /// Whisper always uses American spelling. Apple's engine uses the spelling of the user's region, so
+    /// "color" becomes "colour" if that's what Apple's engine wrote.
+    static func spelled(_ text: String, like heard: String) -> String {
+        let known = Set(Tidy.words(in: heard))
+        return text.replacing(/[\p{L}]{5,}/) { match in
+            let word = String(match.output), lowercased = word.lowercased()
+            guard !known.contains(lowercased) else { return word }
+            let regional = [
+                lowercased.replacing("or", with: "our"), lowercased.replacing(/er(?=s?$|ed$)/, with: "re"),
+                lowercased.replacing(/([iy])z/) { "\($0.output.1)s" }, lowercased.replacing(/([ae])l(ed|ing|ers?)$/) { "\($0.output.1)ll\($0.output.2)" },
+            ].first { $0 != lowercased && known.contains($0) }
+            guard let regional else { return word }
+            return word.first!.isUppercase ? regional.prefix(1).uppercased() + regional.dropFirst() : regional
+        }
+    }
+}
+
+private struct WhisperSession: SpeechSession {
+    let apple: any SpeechSession
+    let better: Task<String, any Error>
+    let limit: Duration
+
+    func text() async throws -> String {
+        let heard = try await apple.text()
+        guard !heard.isEmpty else {
+            better.cancel()
+            return ""
+        }
+        do {
+            let text = try await withDeadline(limit, orThrow: SpeechError.tooSlow) { try await better.value }
+            if WhisperEngine.isPlausible(text, insteadOf: heard) {
+                return WhisperEngine.spelled(text, like: heard)
+            }
+            Logger.murmur.notice("Whisper heard \(text.wordCount) words, Apple \(heard.wordCount)")
+        } catch {
+            better.cancel()
+            Logger.murmur.error("Whisper failed: \(error)")
+        }
+        return heard
+    }
+
+    func cancel() async {
+        better.cancel()
+        await apple.cancel()
+    }
+}

@@ -33,23 +33,48 @@ A guide opens the first time Murmur runs, and whenever it's missing a permission
 Needs macOS 26, Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 The Xcode project is generated. Change `project.yml`, not the project.
 
+For the best accuracy, run `brew install whisper-cpp` and then `whisper/prepare.sh` once before building.
+It says how to get the speech model if that's missing. Without this step Murmur still works, but with
+Apple's speech engine alone.
+
 | Script | What it does |
 | --- | --- |
 | `./install.sh` | Builds Murmur and installs it in `/Applications`. Run it again to update. |
 | `./run.sh` | Builds and launches Murmur from here, for development. |
 | `./test.sh` | Runs the tests. |
+| `whisper/prepare.sh` | Collects Whisper for the next build. Run it again after updating `whisper-cpp`. |
 
 Both copies share the same settings, history and permissions, and only one runs at a time.
 
 The installed app is signed for development, so it's for this Mac. Giving it to other people needs a
 Developer ID certificate from the paid Apple Developer Program, and notarization by Apple.
 
+## How it hears you
+
+Two free speech engines listen at the same time, both on this Mac:
+
+- **Whisper** (large-v3-turbo) writes the text. It's told the words in your dictionary, so add names there.
+- **Apple's engine** checks it, because Whisper makes up words in silence and sometimes skips some. Its text
+  is used if the two are very different, or if Whisper isn't there or takes over 4 seconds.
+
+On 40 sentences spoken by the Mac's Indian English voices, each once clean and once quiet and noisy:
+
+| | Wrong words, clean | Wrong words, noisy | Names right, of 62 |
+| --- | --- | --- | --- |
+| Apple's engine alone | 8.8% | 14.7% | 37 |
+| Both | 4.2% | 7.1% | 41 |
+| Both, with the names in the dictionary | 3.2% | 4.6% | 57 |
+
+Text appears about 0.3 seconds after you stop on an M5 Pro, instead of 0.1. Whisper adds 550 MB to the app and
+uses about 0.8 GB of memory, which is freed after 10 minutes without dictating. It needs macOS 27, because
+that's what Homebrew's copy was built for.
+
 ## What it costs
 
 Nothing beyond a Claude plan you already have.
 
-- **Dictation and cleanup are free.** They run on this Mac: Apple's speech engine, a set of rules, and
-  Apple's language model for corrections such as "scratch that". That last one needs Apple Intelligence
+- **Dictation and cleanup are free.** They run on this Mac: Whisper, Apple's speech engine, a set of
+  rules, and Apple's language model for corrections such as "scratch that". That last one needs Apple Intelligence
   to be on. If it's off, those corrections stay in the text.
 - **Voice edits use your Claude plan** through [Claude Code](https://code.claude.com/docs/en/setup), and
   count towards its normal limits. Murmur won't run them unless Claude Code is signed in to a plan. It
