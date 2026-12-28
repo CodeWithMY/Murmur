@@ -11,10 +11,13 @@ if [ ! -d "$from" ]; then
   echo "Building without Whisper"
   exit 0
 fi
+# Notarization requires a secure timestamp on every signed file. Ad hoc signing (identity "-") has none.
+identity="${EXPANDED_CODE_SIGN_IDENTITY:--}"
+timestamp=--timestamp=none
+if [ "$identity" != "-" ]; then timestamp=--timestamp; fi
 mkdir -p "$libraries"
 for file in "$from"/lib/*; do
   cp "$file" "$libraries"
-  codesign --force --options runtime --timestamp=none --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" \
-    "$libraries/$(basename "$file")" 2>/dev/null
+  codesign --force --options runtime "$timestamp" --sign "$identity" "$libraries/$(basename "$file")"
 done
 cp -c "$from/whisper.bin" "$from/whisper-license.txt" "$resources"
