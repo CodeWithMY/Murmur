@@ -1,0 +1,68 @@
+# Murmur
+
+Dictation for Mac, in the style of Wispr Flow. Hold fn (🌐), speak, and release. The text is typed at
+your cursor, with filler words removed and spoken corrections applied. To change text you've already
+written, select it, hold Right Command (⌘), and say what to do, such as "make this shorter".
+
+Dictation runs entirely on your Mac. Voice edits use your own Claude Code sign-in and your Claude plan.
+
+## Features
+
+- **Hold to dictate.** Hold fn, speak, release. Quick taps and shortcuts are ignored.
+- **Two speech engines.** Whisper (large-v3-turbo) writes the text and is told your dictionary words.
+  Apple's speech engine checks it and takes over when the two disagree or Whisper is unavailable.
+- **Cleanup.** Filler words, capitals, full stops and spoken corrections are handled locally.
+- **Voice edits.** Select text, hold Right Command, and say "polish", "translate to Hindi" or "reply saying yes".
+- **Dictionary, snippets, styles and history.** Names and terms, short phrases that expand to long text,
+  per-app capitalisation, and a 30-day history with search.
+- **Insights.** Streaks, word counts, speed and the apps you dictate in.
+
+## Requirements
+
+- Apple silicon Mac
+- macOS 26 or later. The Whisper engine needs macOS 27.
+- Xcode, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
+
+## Quick start
+
+```bash
+cd mac
+./install.sh
+```
+
+This builds Murmur, installs it in `/Applications` and opens it. Run it again to update.
+For the optional Whisper engine, the speech model and the full list of scripts, see
+[mac/README.md](mac/README.md).
+
+## Repository layout
+
+| Path | What's in it |
+| --- | --- |
+| `mac/` | The Mac app, written in Swift and SwiftUI. Start with [mac/README.md](mac/README.md). |
+| `mac/Murmur/` | App sources: dictation, hotkeys, insertion, cleanup, speech engines and the main window |
+| `mac/MurmurTests/` | Unit tests and audio fixtures |
+| `mac/whisper/` | Scripts that bundle the Whisper speech engine into the app |
+| `brain/` | An older Python service for cleanup and edits. The Mac app no longer uses it. |
+
+## Privacy
+
+Audio, dictated text, snippets, history and Insights stay on your Mac. For a voice edit, Claude receives
+only the selected text, your instruction, the name of the app you're in and your dictionary words.
+The full list is in [mac/README.md](mac/README.md#what-leaves-this-mac).
+
+## Status
+
+Murmur is in early development. The app is signed for development only and isn't yet notarized
+for distribution. The release script for that is [mac/release.sh](mac/release.sh).
+
+## Tests
+
+```bash
+cd mac
+./test.sh
+```
+
+## License
+
+No license has been chosen yet. Until one is added, others may read the code but have no
+permission to reuse, modify or redistribute it.
