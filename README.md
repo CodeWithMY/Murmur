@@ -64,5 +64,4 @@ cd mac
 
 ## License
 
-No license has been chosen yet. Until one is added, others may read the code but have no
-permission to reuse, modify or redistribute it.
+MIT. See [LICENSE](LICENSE).
