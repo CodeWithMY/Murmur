@@ -11,13 +11,13 @@ Opening Murmur shows its window. It keeps running in the menu bar when you close
 
 | Page | What it's for |
 | --- | --- |
-| Home | Everything you dictated in the last 30 days, with search |
-| Insights | Streak, words, speed and the apps you dictate in |
-| Dictionary | Names and terms to spell your way |
-| Snippets | Short phrases that type long text |
-| Style | Capitals and full stops, for each kind of app |
-| Transforms | Names for edits you make often, such as "polish" |
-| Scratchpad | A note to dictate into |
+| Journal | Everything you dictated in the last 30 days, with search and what you actually said |
+| Phrasebook: Spellings | Names and terms to spell your way |
+| Phrasebook: Shorthand | Short phrases that type long text |
+| Phrasebook: Recipes | Names for edits you make often, such as "polish" |
+| Tone | Capitals and full stops, for each kind of app |
+| Patterns | Words per day, days in a row, speed and the apps you dictate in |
+| Notepad | A note to dictate into |
 | Settings | Keys, cleanup, opening at login, and what to keep |
 
 A guide opens the first time Murmur runs, and whenever it's missing a permission.
@@ -53,7 +53,7 @@ Developer ID certificate from the paid Apple Developer Program, and notarization
 
 Two free speech engines listen at the same time, both on this Mac:
 
-- **Whisper** (large-v3-turbo) writes the text. It's told the words in your dictionary, so add names there.
+- **Whisper** (large-v3-turbo) writes the text. It's told your spellings, so add names there.
 - **Apple's engine** checks it, because Whisper makes up words in silence and sometimes skips some. Its text
   is used if the two are very different, or if Whisper isn't there or takes over 4 seconds.
 
@@ -63,7 +63,7 @@ On 40 sentences spoken by the Mac's Indian English voices, each once clean and o
 | --- | --- | --- | --- |
 | Apple's engine alone | 8.8% | 14.7% | 37 |
 | Both | 4.2% | 7.1% | 41 |
-| Both, with the names in the dictionary | 3.2% | 4.6% | 57 |
+| Both, with the names in Spellings | 3.2% | 4.6% | 57 |
 
 Text appears about 0.3 seconds after you stop on an M5 Pro, instead of 0.1. Whisper adds 550 MB to the app and
 uses about 0.8 GB of memory, which is freed after 10 minutes without dictating. It needs macOS 27, because
@@ -87,7 +87,7 @@ allow apps to offer Claude sign-in or to share one plan between people.
 ## What leaves this Mac
 
 Nothing you dictate. When you make a voice edit, Claude gets the selected text, what you asked for, the
-name of the app you're in and your dictionary words. Audio, snippet text, history and Insights are never
+name of the app you're in and your spellings. Audio, shorthand text, the journal and Patterns are never
 sent.
 
-History, Insights and everything else are in `~/Library/Application Support/Murmur`.
+The journal, Patterns and everything else are in `~/Library/Application Support/Murmur`.

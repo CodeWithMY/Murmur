@@ -9,25 +9,13 @@ enum AppKind: String, CaseIterable, Identifiable {
 
     var name: String {
         switch self {
-        case .ai: "AI prompts"
+        case .ai: "AI assistants"
         case .code: "Code"
-        case .workChat: "Work messages"
-        case .personalChat: "Personal messages"
-        case .email: "Email"
-        case .documents: "Documents"
+        case .workChat: "Team chat"
+        case .personalChat: "Friends and family"
+        case .email: "Mail"
+        case .documents: "Writing"
         case .other: "Everything else"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .ai: "sparkles"
-        case .code: "chevron.left.forwardslash.chevron.right"
-        case .workChat: "bubble.left.and.bubble.right"
-        case .personalChat: "message"
-        case .email: "envelope"
-        case .documents: "doc.text"
-        case .other: "square.grid.2x2"
         }
     }
 
@@ -62,9 +50,9 @@ enum WritingStyle: String, CaseIterable, Identifiable {
     var name: String {
         switch self {
         case .automatic: "As spoken"
-        case .formal: "Formal"
-        case .casual: "Casual"
-        case .veryCasual: "Very casual"
+        case .formal: "Full stops"
+        case .casual: "Relaxed"
+        case .veryCasual: "Lowercase"
         }
     }
 

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The small pill near the bottom of the screen that shows when Murmur is listening.
+/// The small tag under the menu bar that shows when Murmur is listening.
 /// It never takes focus or clicks from the app being dictated into.
 @MainActor
 final class HUDPanel {
@@ -9,7 +9,7 @@ final class HUDPanel {
 
     init(controller: DictationController) {
         panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 360, height: 60),
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 64),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.level = .statusBar
         panel.isOpaque = false
@@ -27,7 +27,7 @@ final class HUDPanel {
             panel.setFrameOrigin(
                 NSPoint(
                     x: screen.visibleFrame.midX - panel.frame.width / 2,
-                    y: screen.visibleFrame.minY + 24))
+                    y: screen.visibleFrame.maxY - panel.frame.height))
         }
         panel.orderFrontRegardless()
     }
@@ -42,37 +42,27 @@ struct HUDView: View {
             case .idle:
                 EmptyView()
             case .listening:
-                HStack(spacing: 10) {
-                    if controller.mode == .edit { Image(systemName: "pencil") }
-                    LevelBars(level: CGFloat(controller.level))
+                HStack(spacing: 9) {
+                    RippleMark(reach: CGFloat(controller.level))
+                        .frame(width: 26).foregroundStyle(Look.signal)
+                        .animation(.easeOut(duration: 0.12), value: controller.level)
+                    Text(controller.mode == .edit ? "Say the change" : "Listening")
                 }
             case .transcribing:
-                ProgressView().controlSize(.small).tint(.white)
+                HStack(spacing: 9) {
+                    ProgressView().controlSize(.small).frame(width: 26)
+                    Text(controller.mode == .edit ? "Editing" : "Writing")
+                }
             case .message(let text):
-                Text(text).font(.callout).lineLimit(1)
+                Text(text).lineLimit(1)
             }
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 16)
-        .frame(minWidth: 72, minHeight: 34)
-        .background(.black.opacity(0.85), in: .capsule)
-        .overlay(Capsule().strokeBorder(.white.opacity(0.15)))
+        .font(.system(size: 13, weight: .medium))
+        .padding(.horizontal, 12)
+        .frame(minHeight: 38)
+        .background(Look.raised, in: .rect(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Look.line) }
+        .shadow(color: .black.opacity(0.22), radius: 6, y: 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .environment(\.colorScheme, .dark)
-    }
-}
-
-private struct LevelBars: View {
-    private static let weights: [CGFloat] = [0.45, 0.75, 1, 0.85, 0.55]
-
-    let level: CGFloat
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(Self.weights.indices, id: \.self) { index in
-                Capsule().frame(width: 4, height: 4 + 18 * level * Self.weights[index])
-            }
-        }
-        .animation(.easeOut(duration: 0.12), value: level)
     }
 }

@@ -1,8 +1,8 @@
 {
-  "fill" : { "automatic-gradient" : "display-p3:0.36,0.30,0.93,1.0" },
+  "fill" : { "automatic-gradient" : "display-p3:0.13,0.33,0.60,1.0" },
   "groups" : [
     {
-      "layers" : [ { "image-name" : "waveform.svg", "name" : "waveform" } ],
+      "layers" : [ { "image-name" : "ripple.svg", "name" : "ripple" } ],
       "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
       "translucency" : { "enabled" : false, "value" : 0.5 }
     }

@@ -12,6 +12,14 @@ struct SettingsPage: View {
     @State private var isConfirmingReset = false
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            PageIntro(page: .settings).padding(EdgeInsets(top: 28, leading: 20, bottom: 0, trailing: 20))
+            form
+        }
+        .frame(maxWidth: 720).frame(maxWidth: .infinity)
+    }
+
+    private var form: some View {
         Form {
             Section("Keys to hold") {
                 KeyPicker(title: "Dictate", mode: .dictate, keys: keys)
@@ -34,17 +42,17 @@ struct SettingsPage: View {
                 PlanStatus(plan: plan)
                 Text("Edits run through Claude Code and use your Claude plan's normal limits. Murmur never uses paid "
                     + "API access. Claude gets the text you select, what you ask for, the app's name and "
-                    + "your dictionary words, but never your voice.")
+                    + "your spellings, but never your voice.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("General") {
                 LoginToggle()
-                Toggle("Keep history for \(Library.historyDays) days", isOn: $keepHistory)
+                Toggle("Keep the journal for \(Library.historyDays) days", isOn: $keepHistory)
                 Toggle(isOn: $keepInsights) {
-                    Text("Keep Insights")
+                    Text("Keep Patterns")
                     Text("Counts, times and app names. Never what you said.")
                 }
-                LabeledContent("Start Insights again from zero") {
+                LabeledContent("Start Patterns again from zero") {
                     Button("Reset…", role: .destructive) { isConfirmingReset = true }
                 }
             }
@@ -52,15 +60,13 @@ struct SettingsPage: View {
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .contentMargins(.top, 0, for: .scrollContent)
-        // Lines the form up with the page title. It never gets wider than this by itself.
-        .padding(.horizontal, 12).frame(maxWidth: 768)
-        .confirmationDialog("Reset Insights?", isPresented: $isConfirmingReset) {
+        .confirmationDialog("Reset Patterns?", isPresented: $isConfirmingReset) {
             Button("Reset", role: .destructive) {
                 try? context.delete(model: Activity.self)
                 try? context.save()
             }
         } message: {
-            Text("This deletes your streak and totals, and can't be undone. Your history is kept.")
+            Text("This deletes your daily run and totals, and can't be undone. Your journal is kept.")
         }
     }
 }

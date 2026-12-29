@@ -13,14 +13,32 @@ struct WelcomeView: View {
     @State private var practice = ""
 
     var body: some View {
+        HStack(spacing: 0) {
+            introduction
+            setup
+        }
+        .tint(Look.accent)
+        .fixedSize(horizontal: false, vertical: true)
+        .onDisappear { hasSeenWelcome = true }
+    }
+
+    private var introduction: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            RippleMark().frame(width: 72)
+            Text("Say it, and it's written.").font(.system(size: 26, weight: .semibold))
+            Text("Hold a key, speak, and let go. Your words appear at the cursor, in any app.")
+            Spacer()
+            Text("Murmur keeps running in the menu bar. Look for this mark.").font(.callout).opacity(0.85)
+        }
+        .foregroundStyle(.white)
+        .padding(28)
+        .frame(width: 250, alignment: .leading)
+        .frame(maxHeight: .infinity)
+        .background(Look.fill)
+    }
+
+    private var setup: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 6) {
-                Image(systemName: "waveform").font(.system(size: 40)).foregroundStyle(.tint)
-                Text("Welcome to Murmur").font(.largeTitle.bold())
-                Text("Hold a key, speak, and your words appear at the cursor in any app.")
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.top, 24)
             Form {
                 Section("Permissions") {
                     PermissionRow(
@@ -56,17 +74,12 @@ struct WelcomeView: View {
             }
             .formStyle(.grouped)
             HStack {
-                Text("Murmur keeps running in the menu bar. Look for the \(Image(systemName: "waveform")) icon.")
-                    .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
             .padding([.horizontal, .bottom], 20)
         }
-        .frame(width: 520)
-        .tint(Look.accent)
-        .fixedSize(horizontal: false, vertical: true)
-        .onDisappear { hasSeenWelcome = true }
+        .frame(width: 500)
     }
 }
 

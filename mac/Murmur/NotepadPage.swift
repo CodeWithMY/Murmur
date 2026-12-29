@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-struct ScratchpadPage: View {
+struct NotepadPage: View {
     let keys: HoldKeys
     @Environment(\.modelContext) private var context
     @Query private var notes: [Note]
@@ -11,28 +11,32 @@ struct ScratchpadPage: View {
         let text = Binding { notes.first?.text ?? "" } set: { new in
             if let note = notes.first { note.text = new } else if !new.isEmpty { context.insert(Note(text: new)) }
         }
-        VStack(spacing: 12) {
+        let words = text.wrappedValue.wordCount
+        VStack(spacing: 0) {
+            HStack {
+                Text(words == 1 ? "1 word, saved as you go" : "\(words.formatted()) words, saved as you go")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Copy All") { NSPasteboard.copy(text.wrappedValue) }.disabled(words == 0)
+            }
+            .font(.callout).padding(.vertical, 12)
+            Divider().overlay(Look.line)
             TextEditor(text: text)
-                .font(.system(size: 15)).lineSpacing(4)
+                .font(.system(size: 17)).lineSpacing(6)
                 .scrollContentBackground(.hidden)
                 .focused($isFocused)
                 .overlay(alignment: .topLeading) {
                     if text.wrappedValue.isEmpty {
                         Text("Hold \(keys.dictate.name) and start talking, or type here.")
-                            .font(.system(size: 15)).foregroundStyle(.secondary)
+                            .font(.system(size: 17)).foregroundStyle(.secondary)
                             .padding(.leading, 5).allowsHitTesting(false)
                     }
                 }
-                .card()
-            HStack {
-                let words = text.wrappedValue.wordCount
-                Text(words == 1 ? "1 word" : "\(words.formatted()) words").foregroundStyle(.secondary)
-                Spacer()
-                Button("Copy All", systemImage: "doc.on.doc") { NSPasteboard.copy(text.wrappedValue) }
-                    .disabled(words == 0)
-            }
+                .padding(.top, 20)
         }
-        .padding(EdgeInsets(top: 0, leading: 32, bottom: 24, trailing: 32))
+        .frame(maxWidth: 700).padding(.horizontal, 28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Look.raised)
         .onAppear { isFocused = true }
     }
 }

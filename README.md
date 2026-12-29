@@ -1,6 +1,6 @@
 # Murmur
 
-Dictation for Mac, in the style of Wispr Flow. Hold fn (🌐), speak, and release. The text is typed at
+Dictation for Mac. Hold fn (🌐), speak, and release. The text is typed at
 your cursor, with filler words removed and spoken corrections applied. To change text you've already
 written, select it, hold Right Command (⌘), and say what to do, such as "make this shorter".
 
@@ -9,13 +9,16 @@ Dictation runs entirely on your Mac. Voice edits use your own Claude Code sign-i
 ## Features
 
 - **Hold to dictate.** Hold fn, speak, release. Quick taps and shortcuts are ignored.
-- **Two speech engines.** Whisper (large-v3-turbo) writes the text and is told your dictionary words.
+- **Two speech engines.** Whisper (large-v3-turbo) writes the text and is told how you spell names.
   Apple's speech engine checks it and takes over when the two disagree or Whisper is unavailable.
 - **Cleanup.** Filler words, capitals, full stops and spoken corrections are handled locally.
 - **Voice edits.** Select text, hold Right Command, and say "polish", "translate to Hindi" or "reply saying yes".
-- **Dictionary, snippets, styles and history.** Names and terms, short phrases that expand to long text,
-  per-app capitalisation, and a 30-day history with search.
-- **Insights.** Streaks, word counts, speed and the apps you dictate in.
+- **Phrasebook.** Spellings for names and terms, shorthand that expands to long text, and recipes for
+  voice edits you make often.
+- **Tone.** Capitals and full stops for each kind of app.
+- **Journal.** The last 30 days, with search, next to what you actually said.
+- **Patterns.** Words per day, days in a row, speed and the apps you dictate in.
+- **Notepad.** A note to dictate into.
 
 ## Requirements
 
@@ -46,8 +49,8 @@ For the optional Whisper engine, the speech model and the full list of scripts, 
 
 ## Privacy
 
-Audio, dictated text, snippets, history and Insights stay on your Mac. For a voice edit, Claude receives
-only the selected text, your instruction, the name of the app you're in and your dictionary words.
+Audio, dictated text, shorthand, the journal and Patterns stay on your Mac. For a voice edit, Claude receives
+only the selected text, your instruction, the name of the app you're in and your spellings.
 The full list is in [mac/README.md](mac/README.md#what-leaves-this-mac).
 
 ## Status

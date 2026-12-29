@@ -42,7 +42,7 @@ final class Transform {
     }
 }
 
-/// The text on the Scratchpad page.
+/// The text on the Notepad page.
 @Model
 final class Note {
     var text: String
@@ -101,6 +101,9 @@ extension HistoryEntry {
     }
 
     var isEdit: Bool { heard.hasPrefix(Self.editMark) }
+
+    /// What the user said, without the mark.
+    var spoken: String { isEdit ? String(heard.dropFirst(Self.editMark.count)) : heard }
 }
 
 /// Everything the user has saved or said. Stored only on this Mac.

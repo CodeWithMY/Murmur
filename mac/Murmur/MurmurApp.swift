@@ -21,6 +21,7 @@ struct MurmurApp: App {
                 .onDisappear { NSApp.setActivationPolicy(.accessory) }
         }
         .windowStyle(.hiddenTitleBar)
+        .windowBackgroundDragBehavior(.enabled)
         .defaultSize(width: 1080, height: 740)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
@@ -38,6 +39,7 @@ struct MurmurApp: App {
         Window("Welcome to Murmur", id: WelcomeView.windowID) {
             WelcomeView(permissions: app.permissions, keys: app.keys, plan: app.plan)
         }
+        .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
@@ -171,6 +173,9 @@ private struct WindowOpener: ViewModifier {
 }
 
 private struct MenuIcon: View {
+    private static let resting = RippleMark.menuBarImage(isListening: false)
+    private static let listening = RippleMark.menuBarImage(isListening: true)
+
     let controller: DictationController
     let permissions: Permissions
 
@@ -178,9 +183,9 @@ private struct MenuIcon: View {
         if !permissions.allGranted {
             Image(systemName: "exclamationmark.triangle").accessibilityLabel("Murmur needs permission")
         } else if controller.phase == .listening {
-            Image(systemName: "waveform.circle.fill").accessibilityLabel("Murmur is listening")
+            Image(nsImage: Self.listening).accessibilityLabel("Murmur is listening")
         } else {
-            Image(systemName: "waveform").accessibilityLabel("Murmur")
+            Image(nsImage: Self.resting).accessibilityLabel("Murmur")
         }
     }
 }
