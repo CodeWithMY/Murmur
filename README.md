@@ -6,6 +6,8 @@ written, select it, hold Right Command (⌘), and say what to do, such as "make 
 
 Dictation runs entirely on your Mac. Voice edits use your own Claude Code sign-in and your Claude plan.
 
+![The Journal: a list of dictations on the left, and on the right the finished text above what was actually said](docs/screenshots/journal.png)
+
 ## Features
 
 - **Hold to dictate.** Hold fn, speak, release. Quick taps and shortcuts are ignored.
@@ -19,6 +21,22 @@ Dictation runs entirely on your Mac. Voice edits use your own Claude Code sign-i
 - **Journal.** The last 30 days, with search, next to what you actually said.
 - **Patterns.** Words per day, days in a row, speed and the apps you dictate in.
 - **Notepad.** A note to dictate into.
+
+## Screenshots
+
+While you hold the key, a small tag under the menu bar shows that Murmur is listening.
+
+<img src="docs/screenshots/listening.png" width="180" alt="A small tag with a ripple mark that says Listening">
+
+**Patterns**, in dark mode: words per day, pace, habits and where you talk.
+
+![The Patterns page, with words per day drawn like a sound recording, a pace scale and a column for each kind of app](docs/screenshots/patterns.png)
+
+**Phrasebook**: names and terms spelled your way.
+
+![The Spellings table in the Phrasebook, with a column for the word and one for what it's heard as](docs/screenshots/phrasebook.png)
+
+The text and numbers in these pictures are made up.
 
 ## Requirements
 
