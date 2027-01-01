@@ -69,12 +69,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let polisher: TextPolisher
     private let recorders = RecorderSupply()
     private let hud: HUDPanel
+    private let corrections: CorrectionWatcher
     private let hotkey: HotkeyMonitor
 
     override init() {
         let defaults = UserDefaults.standard
         defaults.register(defaults: [
-            TextPolisher.cleanUpKey: true, CleanupModel.isOnKey: true, Library.keepHistoryKey: true, Library.keepInsightsKey: true,
+            TextPolisher.cleanUpKey: true, CleanupModel.isOnKey: true, CorrectionWatcher.isOnKey: true,
+            Library.keepHistoryKey: true, Library.keepInsightsKey: true,
         ])
         let claude = ClaudeCode()
         plan = ClaudePlan(claude: claude)
@@ -100,7 +102,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             isForShortcuts: { [keys] in keys[$0].isForShortcuts },
             makeRecorder: { [recorders] in recorders.take() })
         let hud = HUDPanel(controller: controller)
-        controller.onPhaseChange = { hud.update(for: $0) }
+        let spellingOffer = SpellingOffer()
+        let corrections = CorrectionWatcher { [library] correction in
+            guard !spellingOffer.isVisible, library.learn(correction, save: false) else { return false }
+            spellingOffer.show(correction) { library.learn(correction) }
+            return true
+        }
+        controller.onPhaseChange = { phase in
+            hud.update(for: phase)
+            if phase == .listening {
+                corrections.stop()
+                spellingOffer.hide()
+            }
+        }
+        controller.onInsert = { if defaults.bool(forKey: CorrectionWatcher.isOnKey) { corrections.watch($0) } }
+        self.corrections = corrections
         controller.onTranscript = { [library] in
             library.record(
                 $0, keepHistory: defaults.bool(forKey: Library.keepHistoryKey),

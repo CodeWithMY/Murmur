@@ -77,7 +77,7 @@ enum SafeRewrite {
         "was", "were", "has", "have", "gone", "went",
     ]
 
-    private static func words(in text: String) -> [(key: String, range: Range<String.Index>)] {
+    static func words(in text: String) -> [(key: String, range: Range<String.Index>)] {
         text.matches(of: /\[\[.*?\]\]|[\p{L}\p{M}\p{N}_'’.,:\-]*[\p{L}\p{M}\p{N}_]/)
             .map { ($0.output.lowercased().replacing("’", with: "'"), $0.range) }
     }
@@ -119,13 +119,13 @@ enum SafeRewrite {
         return Double(2 * lengths(a, b)[0][0]) / Double(a.count + b.count)
     }
 
-    private enum Step {
+    enum Step {
         case same(Int, Int)
         /// These words of the old text became these of the new one. Either can be empty.
         case changed(Range<Int>, Range<Int>)
     }
 
-    private static func steps(from old: [String], to new: [String]) -> [Step] {
+    static func steps(from old: [String], to new: [String]) -> [Step] {
         let lengths = lengths(old, new)
         var result: [Step] = []
         var (i, j, startI, startJ) = (0, 0, 0, 0)

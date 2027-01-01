@@ -19,6 +19,7 @@ Dictation runs entirely on your Mac. Voice edits use your own Claude Code sign-i
 - **Smarter cleanup.** An optional 5 GB model, also on your Mac, puts right misheard words and lays out lists.
   A check refuses anything that isn't what you said.
 - **Voice edits.** Select text, hold Right Command, and say "polish", "translate to Hindi" or "reply saying yes".
+- **Learns names.** Fix a name after Murmur types it, and it offers to remember the spelling.
 - **Phrasebook.** Spellings for names and terms, shorthand that expands to long text, and recipes for
   voice edits you make often.
 - **Tone.** Capitals and full stops for each kind of app.
@@ -74,6 +75,8 @@ For the optional Whisper engine, the speech model and the full list of scripts, 
 Audio, dictated text, shorthand, the journal and Patterns stay on your Mac. For a voice edit, Claude receives
 only the selected text, your instruction, the name of the app you're in and your spellings.
 Murmur reads the text just before your cursor to recognise words better. That's never saved or sent.
+For up to 90 seconds it also looks at what it pasted, to see if you fix a name. Only a spelling you choose to
+save is kept. You can turn this off in Settings.
 The full list is in [mac/README.md](mac/README.md#what-leaves-this-mac).
 
 ## Status

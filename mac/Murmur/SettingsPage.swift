@@ -8,6 +8,7 @@ struct SettingsPage: View {
     @Environment(\.modelContext) private var context
     @AppStorage(TextPolisher.cleanUpKey) private var isCleanupOn = true
     @AppStorage(CleanupModel.isOnKey) private var isSmart = true
+    @AppStorage(CorrectionWatcher.isOnKey) private var isLearning = true
     @AppStorage(Library.keepHistoryKey) private var keepHistory = true
     @AppStorage(Library.keepInsightsKey) private var keepInsights = true
     @State private var isConfirmingReset = false
@@ -38,6 +39,13 @@ struct SettingsPage: View {
                     Label("Longer corrections need Apple Intelligence, which is off in System Settings.",
                         systemImage: "info.circle")
                         .foregroundStyle(.secondary)
+                }
+            }
+            Section("Spellings") {
+                Toggle(isOn: $isLearning) {
+                    Text("Offer to remember names I put right")
+                    Text("Looks at what it pasted for up to 90 seconds, to see if you fix a name. That text is never "
+                        + "saved or sent. Some apps, such as Slack and Chrome, may not let Murmur see it.")
                 }
             }
             Section("Voice edits") {

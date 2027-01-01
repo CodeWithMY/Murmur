@@ -49,6 +49,8 @@ final class DictationController {
     @ObservationIgnored var onPhaseChange: ((Phase) -> Void)?
     /// Called with everything that was dictated or edited, even if pasting it then fails.
     @ObservationIgnored var onTranscript: ((Transcript) -> Void)?
+    /// Called once dictated text is in the app.
+    @ObservationIgnored var onInsert: ((String) -> Void)?
     /// How long to wait before showing that Murmur is listening, for keys that are mostly pressed
     /// for shortcuts. Those shouldn't flash anything on screen.
     private static let shortcutGrace = Duration.milliseconds(250)
@@ -228,6 +230,7 @@ final class DictationController {
             lastTranscript = text
             if current == nil { phase = .idle }
             try await inserter.insert(text)
+            onInsert?(text)
         } catch {
             show(error)
         }

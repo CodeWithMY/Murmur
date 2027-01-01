@@ -233,11 +233,48 @@ enum FocusedText {
     /// The end of what's written before the cursor, or nil if there is nothing or the app won't say.
     /// Never read from password fields, and never to be saved or logged.
     static func beforeCursor(_ count: Int = 400) -> String? {
+        guard let element = readableElement(), let cursor = cursor(in: element), cursor > 0 else { return nil }
+        let length = min(count, cursor)
+        return text(in: element, from: cursor - length, length: length)
+    }
+
+    /// Finds text that was just pasted, and returns a way to read what has become of it. Nil if the app
+    /// won't say. Never used in password fields, and what it reads is never to be saved or logged.
+    @MainActor static func reader(of pasted: String) -> (@MainActor () -> String?)? {
+        guard let element = readableElement(), let cursor = cursor(in: element), cursor > 0,
+            let total = length(of: element)
+        else { return nil }
+        // The user may have typed a little already.
+        let length = min(cursor, pasted.utf16.count + 50)
+        guard let before = text(in: element, from: cursor - length, length: length) else { return nil }
+        let found = (before as NSString).range(of: pasted, options: .backwards)
+        guard found.location != NSNotFound else { return nil }
+        let start = cursor - length + found.location
+        let after = total - start - found.length
+        return {
+            // If there's more or less text now, that's because of what was typed here.
+            guard !IsSecureEventInputEnabled(), let total = Self.length(of: element), total - after > start
+            else { return nil }
+            return text(in: element, from: start, length: min(total - after - start, pasted.utf16.count + 1000))
+        }
+    }
+
+    private static func readableElement() -> AXUIElement? {
         guard !IsSecureEventInputEnabled(), let element = focusedElement() else { return nil }
         var subrole: CFTypeRef?
         AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole)
-        guard subrole as? String != kAXSecureTextFieldSubrole else { return nil }
+        return subrole as? String == kAXSecureTextFieldSubrole ? nil : element
+    }
 
+    private static func length(of element: AXUIElement) -> Int? {
+        var count: CFTypeRef?
+        guard
+            AXUIElementCopyAttributeValue(element, kAXNumberOfCharactersAttribute as CFString, &count) == .success
+        else { return nil }
+        return count as? Int
+    }
+
+    private static func cursor(in element: AXUIElement) -> Int? {
         var selection: CFTypeRef?
         guard
             AXUIElementCopyAttributeValue(
@@ -245,12 +282,12 @@ enum FocusedText {
             let selection, CFGetTypeID(selection) == AXValueGetTypeID()
         else { return nil }
         var range = CFRange()
-        guard AXValueGetValue(selection as! AXValue, .cfRange, &range), range.location > 0
-        else { return nil }
+        return AXValueGetValue(selection as! AXValue, .cfRange, &range) ? range.location : nil
+    }
 
-        let length = min(count, range.location)
-        var before = CFRange(location: range.location - length, length: length)
-        guard let parameter = AXValueCreate(.cfRange, &before) else { return nil }
+    private static func text(in element: AXUIElement, from start: Int, length: Int) -> String? {
+        var range = CFRange(location: start, length: length)
+        guard let parameter = AXValueCreate(.cfRange, &range) else { return nil }
         var text: CFTypeRef?
         guard
             AXUIElementCopyParameterizedAttributeValue(

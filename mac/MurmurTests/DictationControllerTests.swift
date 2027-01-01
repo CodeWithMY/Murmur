@@ -23,6 +23,19 @@ struct DictationControllerTests {
         #expect(inserter.inserted == ["Hello."])
     }
 
+    @Test func saysWhatWasInsertedButNotWhenThatFailed() async {
+        var inserted: [String] = []
+        for error in [nil, InsertError.secureField] {
+            let controller = makeController(replies: [.init("Hello")])
+            controller.onInsert = { inserted.append($0) }
+            inserter.error = error
+            controller.handle(.start)
+            controller.handle(.finish)
+            await controller.waitForDeliveries()
+        }
+        #expect(inserted == ["Hello"])
+    }
+
     @Test func insertsWhatWasSaid() async {
         let recorder = FakeRecorder()
         let controller = makeController(replies: [.init("Hello")], recorder: recorder)

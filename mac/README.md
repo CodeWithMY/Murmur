@@ -104,6 +104,16 @@ It adds about 0.1 seconds to a sentence and 0.5 seconds to 110 words on an M5 Pr
 while you're still talking. After 2.5 seconds Murmur stops waiting and uses what it has. The model takes up to
 5 GB of memory, which is freed after 10 minutes without dictating. Settings has a switch for it.
 
+## How it learns spellings
+
+When you fix a name in text Murmur just pasted, it offers to remember it. Say yes, and the word goes into
+Phrasebook: Spellings, with what Murmur wrote instead. Ordinary words aren't offered. If you change "role" to
+"roll", that was one sentence, not a rule.
+
+To notice this, Murmur looks at the pasted text for up to 90 seconds, or until the next dictation. That text is
+only in memory, and nothing is saved unless you click Save. It only works in apps that let other apps read
+their text fields. Settings has a switch for it.
+
 ## What it costs
 
 Nothing beyond a Claude plan you already have.

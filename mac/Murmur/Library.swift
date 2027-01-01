@@ -165,6 +165,29 @@ final class Library {
         return rules
     }
 
+    /// Adds a spelling, or another mishearing of one that's there. Returns false if it's all known already.
+    @discardableResult
+    func learn(_ correction: Correction, save isSaving: Bool = true) -> Bool {
+        let words = (try? context.fetch(FetchDescriptor<DictionaryWord>())) ?? []
+        guard let entry = words.first(where: { $0.word.trimmingCharacters(in: .whitespaces) == correction.word })
+        else {
+            if isSaving {
+                context.insert(DictionaryWord(word: correction.word, heardAs: correction.heardAs))
+                save()
+            }
+            return true
+        }
+        let known = entry.heardAs.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard !correction.heardAs.isEmpty,
+            !known.contains(where: { $0.caseInsensitiveCompare(correction.heardAs) == .orderedSame })
+        else { return false }
+        if isSaving {
+            entry.heardAs = (known.filter { !$0.isEmpty } + [correction.heardAs]).joined(separator: ", ")
+            save()
+        }
+        return true
+    }
+
     func record(_ transcript: Transcript, keepHistory: Bool = true, keepInsights: Bool = true) {
         if keepHistory { context.insert(HistoryEntry(transcript)) }
         if keepInsights {
