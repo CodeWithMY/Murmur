@@ -65,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var waitingWindow: String?
     private let engine: any SpeechEngine
     private let whisper = WhisperModel.Files.inApp.map(WhisperModel.init)
+    private let cleanupModel = CleanupModel.Files.onThisMac.map(CleanupModel.init)
     private let polisher: TextPolisher
     private let recorders = RecorderSupply()
     private let hud: HUDPanel
@@ -73,18 +74,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     override init() {
         let defaults = UserDefaults.standard
         defaults.register(defaults: [
-            TextPolisher.cleanUpKey: true, Library.keepHistoryKey: true, Library.keepInsightsKey: true,
+            TextPolisher.cleanUpKey: true, CleanupModel.isOnKey: true, Library.keepHistoryKey: true, Library.keepInsightsKey: true,
         ])
         let claude = ClaudeCode()
         plan = ClaudePlan(claude: claude)
         polisher = TextPolisher(
-            cleaner: LocalCleaner(), editor: claude,
+            cleaner: LocalCleaner(model: { [cleanupModel] in
+                UserDefaults.standard.bool(forKey: CleanupModel.isOnKey) ? cleanupModel : nil
+            }), editor: claude,
             isCleanupOn: { defaults.bool(forKey: TextPolisher.cleanUpKey) },
             rules: { [library] in library.rules }, style: { [styles] in styles.style(for: $0) })
         let apple = AppleSpeechEngine()
-        engine = whisper.map { [library] in
+        engine = whisper.map { [library, polisher] in
             WhisperEngine(apple: apple, whisper: $0, words: { library.rules.words },
-                written: { FocusedText.beforeCursor() })
+                written: { FocusedText.beforeCursor() },
+                onPiece: { text in
+                    Task { @MainActor in
+                        let app = NSWorkspace.shared.frontmostApplication?.localizedName ?? "Unknown"
+                        await polisher.prepare(text, app: app)
+                    }
+                })
         } ?? apple
         let controller = DictationController(
             engine: engine, polisher: polisher, inserter: PasteInserter(),
@@ -118,6 +127,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Load the speech and language models now, so the first dictation isn't slow.
         Task { _ = try? await engine.audioFormat() }
         Task { try? await whisper?.load() }
+        if UserDefaults.standard.bool(forKey: TextPolisher.cleanUpKey), UserDefaults.standard.bool(forKey: CleanupModel.isOnKey) {
+            Task { try? await cleanupModel?.load() }
+        }
         Task { await polisher.warmUp(for: .dictate) }
         if !defaults.bool(forKey: Library.hasStartedInsightsKey) {
             library.startInsights()
@@ -140,7 +152,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    func applicationWillTerminate(_ notification: Notification) { whisper?.close() }
+    func applicationWillTerminate(_ notification: Notification) {
+        cleanupModel?.close()
+        whisper?.close()
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
 

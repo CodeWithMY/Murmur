@@ -37,11 +37,15 @@ For the best accuracy, run `brew install whisper-cpp` and then `whisper/prepare.
 It says how to get the speech model if that's missing. Without this step Murmur still works, but with
 Apple's speech engine alone.
 
+For smarter cleanup, run `brew install llama.cpp` before `whisper/prepare.sh`, and download the model once
+with `whisper/get-cleanup-model.sh`. It's 5.15 GB and needs 16 GB of memory.
+
 | Script | What it does |
 | --- | --- |
 | `./install.sh` | Builds Murmur and installs it in `/Applications`. Run it again to update. |
 | `./run.sh` | Builds and launches Murmur from here, for development. |
 | `./test.sh` | Runs the tests. |
+| `whisper/get-cleanup-model.sh` | Downloads the model for smarter cleanup to `~/Library/Application Support/Murmur/Models`. |
 | `whisper/prepare.sh` | Collects Whisper for the next build. Run it again after updating `whisper-cpp`. |
 
 Both copies share the same settings, history and permissions, and only one runs at a time.
@@ -79,13 +83,35 @@ Text appears about 0.3 seconds after you stop on an M5 Pro, instead of 0.1. Whis
 uses about 0.8 GB of memory, which is freed after 10 minutes without dictating. It needs macOS 27, because
 that's what Homebrew's copy was built for.
 
+## How it cleans up
+
+Rules go first. They take out filler words, apply simple corrections and write times as 4:30. Then, if it's
+there, Google's Gemma 4 E4B goes over the text on this Mac. It puts right words that were misheard, applies
+spoken corrections and lays out lists.
+
+A language model can also answer a question you dictated, or reword it. So `SafeRewrite.swift` compares the
+result with what you said, and refuses it unless every change is a word that sounds alike, something you took
+back, or a list. Then the text stays as the rules left it.
+
+On 49 new sentences with misheard words, corrections, lists and traps:
+
+| | Right |
+| --- | --- |
+| Rules and Apple's small model | 27 |
+| With Gemma | 44 |
+
+It adds about 0.1 seconds to a sentence and 0.5 seconds to 110 words on an M5 Pro. Long dictation is cleaned up
+while you're still talking. After 2.5 seconds Murmur stops waiting and uses what it has. The model takes up to
+5 GB of memory, which is freed after 10 minutes without dictating. Settings has a switch for it.
+
 ## What it costs
 
 Nothing beyond a Claude plan you already have.
 
 - **Dictation and cleanup are free.** They run on this Mac: Whisper, Apple's speech engine, a set of
   rules, and Apple's language model for corrections such as "scratch that" and for words that sound alike. That
-  last one needs Apple Intelligence to be on. If it's off, those stay in the text as they were heard.
+  last one needs Apple Intelligence to be on. If it's off, those stay in the text as they were heard. The model
+  for smarter cleanup is free too.
 - **Voice edits use your Claude plan** through [Claude Code](https://code.claude.com/docs/en/setup), and
   count towards its normal limits. Murmur won't run them unless Claude Code is signed in to a plan. It
   hides API keys and Claude Console sign-ins from it, because those are billed by use. If you turned on

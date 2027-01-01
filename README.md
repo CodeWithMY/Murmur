@@ -16,6 +16,8 @@ Dictation runs entirely on your Mac. Voice edits use your own Claude Code sign-i
 - **Words in context.** The text before your cursor and the meaning of the sentence help to tell apart words that
   sound the same, such as "sell" and "cell".
 - **Cleanup.** Filler words, capitals, full stops and spoken corrections are handled locally.
+- **Smarter cleanup.** An optional 5 GB model, also on your Mac, puts right misheard words and lays out lists.
+  A check refuses anything that isn't what you said.
 - **Voice edits.** Select text, hold Right Command, and say "polish", "translate to Hindi" or "reply saying yes".
 - **Phrasebook.** Spellings for names and terms, shorthand that expands to long text, and recipes for
   voice edits you make often.

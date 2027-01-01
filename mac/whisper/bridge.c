@@ -1,21 +1,30 @@
 // The few parts of whisper.cpp that Murmur uses, behind plain functions. Murmur loads this while
 // it's running, so it still works, with Apple's speech engine, where Whisper can't be used.
 #include <ggml-backend.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <string.h>
 #include <whisper.h>
 
 static void ignore(enum ggml_log_level level, const char *text, void *data) {}
 
-void *murmur_whisper_open(const char *model, const char *backends) {
+/// Loads the code for the graphics chip, once for both Whisper and the cleanup model.
+void murmur_load_backends(const char *folder) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     static bool is_ready = false;
+    pthread_mutex_lock(&lock);
     if (!is_ready) {
         // Its messages can include what was said.
-        whisper_log_set(ignore, NULL);
         ggml_log_set(ignore, NULL);
-        ggml_backend_load_all_from_path(backends);
+        ggml_backend_load_all_from_path(folder);
         is_ready = true;
     }
+    pthread_mutex_unlock(&lock);
+}
+
+void *murmur_whisper_open(const char *model, const char *backends) {
+    whisper_log_set(ignore, NULL);
+    murmur_load_backends(backends);
     struct whisper_context_params params = whisper_context_default_params();
     params.use_gpu = true;
     params.flash_attn = true;

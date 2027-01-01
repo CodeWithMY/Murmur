@@ -46,6 +46,14 @@ final class TextPolisher {
         }
     }
 
+    /// Gets a head start on long dictation, given all that was heard so far.
+    func prepare(_ heard: String, app: String) async {
+        guard isCleanupOn() else { return }
+        let rules = rules()
+        let fixed = PhraseReplacer(rules.fixes).replacePhrases(in: heard)
+        await cleaner.prepare(PhraseReplacer(rules.snippets).markPhrases(in: fixed), app: app, words: rules.words)
+    }
+
     func polish(_ heard: String, app: String) async -> String {
         let rules = rules()
         let snippets = PhraseReplacer(rules.snippets)

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Collects what Murmur needs to use Whisper into whisper/build. The next build puts it in the app.
-# Needs `brew install whisper-cpp`, and the speech model as whisper/model.bin.
+# Needs `brew install whisper-cpp`, and the speech model as whisper/model.bin. With `brew install
+# llama.cpp` too, Murmur can also use the cleanup model, which whisper/get-cleanup-model.sh downloads.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -17,8 +18,13 @@ rm -rf build
 mkdir -p build/lib
 cp "$whisper/lib/libwhisper.1.dylib" "$ggml"/lib/libggml{,-base}.1.dylib "$ggml"/libexec/libggml-*.so \
   "$omp/lib/libomp.dylib" build/lib
+cleanup=()
+if llama=$(brew --prefix --installed llama.cpp 2>/dev/null); then
+  cp "$llama/lib/libllama.1.dylib" build/lib
+  cleanup=(cleanup.c -I"$llama/include" -L"$llama/lib" -lllama)
+fi
 chmod u+w build/lib/*
-clang -O2 -dynamiclib -arch arm64 -o build/lib/libmurmurwhisper.dylib bridge.c \
+clang -O2 -dynamiclib -arch arm64 -o build/lib/libmurmurwhisper.dylib bridge.c ${cleanup[@]+"${cleanup[@]}"} \
   -I"$whisper/include" -I"$ggml/include" -L"$whisper/lib" -L"$ggml/lib" -lwhisper -lggml -lggml-base
 
 # Make them look for each other in the app instead of in Homebrew's folders.
@@ -40,5 +46,9 @@ cp -c model.bin build/whisper.bin
   cat "$whisper/LICENSE"
   printf '\n\nlibomp, from the LLVM Project (Apache License 2.0 with LLVM Exceptions):\n\n'
   cat "$omp"/LICENSE* 2>/dev/null || echo "https://llvm.org/LICENSE.txt"
+  if [ -n "${llama:-}" ]; then
+    printf '\n\nllama.cpp (MIT License):\n\n'
+    cat "$llama/LICENSE"
+  fi
 } > build/whisper-license.txt
-echo "Ready. Whisper will be part of the next build."
+echo "Ready. Whisper${llama:+ and smarter cleanup} will be part of the next build."

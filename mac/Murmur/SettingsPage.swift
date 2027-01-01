@@ -7,6 +7,7 @@ struct SettingsPage: View {
     let plan: ClaudePlan
     @Environment(\.modelContext) private var context
     @AppStorage(TextPolisher.cleanUpKey) private var isCleanupOn = true
+    @AppStorage(CleanupModel.isOnKey) private var isSmart = true
     @AppStorage(Library.keepHistoryKey) private var keepHistory = true
     @AppStorage(Library.keepInsightsKey) private var keepInsights = true
     @State private var isConfirmingReset = false
@@ -32,6 +33,7 @@ struct SettingsPage: View {
                     Text("Removes “um”s and repeats, and applies corrections such as “no wait, Friday”. "
                         + "Free, and everything stays on this Mac.")
                 }
+                if isCleanupOn { SmartCleanupToggle(isOn: $isSmart) }
                 if isCleanupOn, !AppleModel.isAvailable {
                     Label("Longer corrections need Apple Intelligence, which is off in System Settings.",
                         systemImage: "info.circle")
@@ -68,6 +70,22 @@ struct SettingsPage: View {
         } message: {
             Text("This deletes your daily run and totals, and can't be undone. Your journal is kept.")
         }
+    }
+}
+
+private struct SmartCleanupToggle: View {
+    @Binding var isOn: Bool
+    private let isInstalled = CleanupModel.Files.onThisMac != nil
+
+    var body: some View {
+        Toggle(isOn: isInstalled ? $isOn : .constant(false)) {
+            Text("Smarter cleanup")
+            Text(isInstalled
+                ? "Puts right misheard words and lays out lists, with Google's Gemma model on this Mac. Free. "
+                    + "Uses about 5 GB of memory until 10 minutes after you last dictate."
+                : "Needs a free 5 GB model, 16 GB of memory and macOS 27. The guide on GitHub shows how to add it.")
+        }
+        .disabled(!isInstalled)
     }
 }
 

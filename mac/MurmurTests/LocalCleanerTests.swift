@@ -71,6 +71,44 @@ struct LocalCleanerTests {
         #expect(await clean(said) { $0 } == said)
     }
 
+    // MARK: With the cleanup model
+
+    private func rewrite(
+        _ said: String, limit: Duration = .seconds(5), by model: @escaping @Sendable (String) async throws -> String
+    ) async -> String {
+        await LocalCleaner.rewritten(said, limit: limit, by: model)
+    }
+
+    @Test func usesWhatTheModelPutRight() async {
+        let text = await rewrite("  We should role back the release.\n") {
+            $0.replacing("role", with: "roll")
+        }
+        #expect(text == "  We should roll back the release.\n")
+    }
+
+    @Test func keepsTheWordsWhenTheModelAnswersFailsOrIsStuck() async {
+        let said = "What is the capital of France?"
+        #expect(await rewrite(said) { _ in "Paris." } == said)
+        #expect(await rewrite(said) { _ in throw CancellationError() } == said)
+        let started = ContinuousClock.now
+        let stuck = await rewrite(said, limit: .milliseconds(200)) { _ in
+            await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
+            return ""
+        }
+        #expect(stuck == said)
+        #expect(started.duration(to: .now) < .seconds(2))
+    }
+
+    @Test func longTextIsSplitInTheSamePlacesAsItGrows() {
+        let text = (1...60).map { "This is sentence number \($0) of many." }.joined(separator: " ")
+        let all = LocalCleaner.parts(of: text)
+        #expect(all.joined() == text)
+        #expect(all.allSatisfy { $0.wordCount <= 40 })
+        let early = LocalCleaner.parts(of: String(text.prefix(text.count / 2)))
+        #expect(early.count > 3)
+        #expect(Array(all.prefix(early.count - 1)) == Array(early.dropLast()))
+    }
+
     private static let cases: [Case] = [
         .init(#"filler"#, #"Slack"#, #"Um, so, I think we should, uh, ship it on Monday, you know."#,
             must: [#"ship it on Monday"#], mustNot: [#"\bum\b"#, #"\buh\b"#, #"you know"#]),
@@ -170,6 +208,10 @@ struct LocalCleanerTests {
             must: [#"at 9:45 tomorrow"#, #"at 6:15 in"#]),
         .init(#"a price, not a time"#, #"Notes"#, #"I bought the stock at 9.45. The rate went up by 2.50."#,
             must: [#"at 9\.45\. The"#, #"by 2\.50\."#]),
+        .init(#"a stop loss, not a time"#, #"Notes"#, #"Put a stop loss at 245 and a target of 290."#,
+            must: [#"at 245 and"#]),
+        .init(#"sharing by a time"#, #"Slack"#, #"Share the deck by 430 today."#,
+            must: [#"by 4:30 today"#]),
         .init(#"email without a comma"#, #"Mail"#, #"Hi Rahul thanks for the update."#,
             must: [#"^Hi Rahul,\n\nThanks for the update\.$"#]),
         .init(#"greeting without a name"#, #"Mail"#, #"Hi there, thanks for the update."#,

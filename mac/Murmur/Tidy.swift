@@ -96,6 +96,11 @@ enum Tidy {
         let isAboutPrices = text.contains(
             /\b(?:price|priced|rate|ratio|bought|buy|sold|sell|share|shares|stock|trading|trades?|closed|opened|rupees|dollars|percent|points?)\b/
                 .ignoresCase())
+        // So is "a stop loss at 245", though "share it by 430" is a time.
+        guard !text.contains(
+            /\b(?:price|priced|bought|buy|sold|sell|shares|stocks?|trading|trades?|stop ?loss|targets?|strike|premium|nifty|sensex)\b/
+                .ignoresCase())
+        else { return text }
         let dot = isAboutPrices ? "" : #"|(?<!by )(?:[1-9]|1[0-2])\.[0-5][05]"#
         return replace(
             #"\b(at|by|until|till|before|after|around) ((?:[1-9]|1[0-2])[0-5][05]\#(dot))\b(?=[.,!?\n]|$| (?:am|pm|on|and|or|today|tonight|tomorrow|in|if|for|with|to|but|please|so|then|instead)\b)"#,

@@ -4,7 +4,13 @@ import FoundationModels
 protocol TextCleaning: Sendable {
     /// Gets ready while the user is still speaking, so `clean` is quicker.
     func warmUp() async
+    /// Gets a head start on the beginning of a long text, while the user is still speaking.
+    func prepare(_ text: String, app: String, words: [String]) async
     func clean(_ text: String, app: String, words: [String], style: WritingStyle) async -> String
+}
+
+extension TextCleaning {
+    func prepare(_ text: String, app: String, words: [String]) async {}
 }
 
 /// Turns a raw transcript into what the speaker meant to write, for free and without leaving
@@ -13,7 +19,7 @@ protocol TextCleaning: Sendable {
 /// Rules do most of the work. Apple's language model is only asked about sentences where the
 /// speaker seems to correct themselves, and its answer only counts if all it did was leave words
 /// out. Without that check it sometimes obeys or answers what was dictated. It also chooses between
-/// words that sound the same.
+/// words that sound the same. The cleanup model, if there is one, then goes over the result.
 struct LocalCleaner: TextCleaning {
     var dropCorrections: @Sendable (String) async throws -> String = AppleModel.dropCorrections
     /// For the whole text, however many corrections there are.
@@ -21,11 +27,73 @@ struct LocalCleaner: TextCleaning {
     var choose: SoundAlikes.Choose = AppleModel.choose
     /// For the whole text, however many words sound like another.
     var choiceLimit = Duration.milliseconds(1500)
+    /// A better model, if the user has it and wants it used.
+    var model: @Sendable () -> CleanupModel? = { nil }
+    /// For the whole text. Parts that there's no time for stay as the rules left them.
+    var modelLimit = Duration.milliseconds(2500)
 
-    func warmUp() async { AppleModel.warmUp() }
+    func warmUp() async {
+        AppleModel.warmUp()
+        try? await model()?.load()
+    }
+
+    func prepare(_ text: String, app: String, words: [String]) async {
+        guard let model = model() else { return }
+        // The last part isn't finished yet.
+        for part in Self.parts(of: await tidied(text, words: words)).dropLast() {
+            _ = try? await model.tidy(part.trimmingCharacters(in: .whitespacesAndNewlines), app: app, words: words)
+        }
+    }
 
     func clean(_ text: String, app: String, words: [String], style: WritingStyle) async -> String {
-        let kind = AppKind.of(app)
+        var text = await tidied(text, words: words)
+        if let model = model() {
+            text = await Self.rewritten(text, limit: modelLimit) { try await model.tidy($0, app: app, words: words) }
+            text = await SpokenNames(words).fix(text)
+            await model.forget()
+        }
+        if AppKind.of(app) == .email { text = Tidy.laidOutAsEmail(text) }
+        return Tidy.styled(text, style, keeping: words)
+    }
+
+    /// Has a model go through the text, and uses whatever it did safely and in time.
+    static func rewritten(
+        _ text: String, limit: Duration, by rewrite: @escaping @Sendable (String) async throws -> String
+    ) async -> String {
+        let deadline = ContinuousClock.now + limit
+        var result = ""
+        for part in parts(of: text) {
+            let old = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            let left = ContinuousClock.now.duration(to: deadline)
+            guard !old.isEmpty, left > .zero,
+                let reply = try? await withDeadline(left, orThrow: CancellationError(), { try await rewrite(old) }),
+                let new = SafeRewrite.checked(reply, against: old)
+            else {
+                result += part
+                continue
+            }
+            result += part.prefix(while: \.isWhitespace) + new + part.suffix(while: \.isWhitespace)
+        }
+        return result
+    }
+
+    /// Splits long text between sentences. Each part is big enough to make sense by itself. A text that
+    /// gets longer is split in the same places.
+    static func parts(of text: String) -> [String] {
+        var parts: [String] = [], count = 0
+        for sentence in Tidy.sentences(in: text) {
+            if parts.isEmpty || count + sentence.wordCount > 40 {
+                parts.append("")
+                count = 0
+            }
+            parts[parts.count - 1] += sentence
+            count += sentence.wordCount
+        }
+        return parts
+    }
+
+    /// Everything that works the same in every app.
+    private func tidied(_ text: String, words: [String]) async -> String {
         var text = Tidy.withoutFillers(text)
         text = Tidy.withoutRepeats(text)
         text = Tidy.withLineBreaks(text)
@@ -33,9 +101,7 @@ struct LocalCleaner: TextCleaning {
         text = await withoutCorrections(text)
         text = await SoundAlikes(choose: choose, limit: choiceLimit).fix(text, keeping: words)
         text = Tidy.withTimes(text)
-        text = await SpokenNames(words).fix(text)
-        if kind == .email { text = Tidy.laidOutAsEmail(text) }
-        return Tidy.styled(text, style, keeping: words)
+        return await SpokenNames(words).fix(text)
     }
 
     private func withoutCorrections(_ text: String) async -> String {

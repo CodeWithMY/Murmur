@@ -15,6 +15,8 @@ struct WhisperEngine: SpeechEngine {
     let words: @MainActor @Sendable () -> [String]
     /// What's already written where the text will go, so that Whisper knows what it's about.
     var written: @Sendable () -> String? = { nil }
+    /// Called with everything heard so far, each time a piece of long speech is done.
+    var onPiece: @Sendable (String) -> Void = { _ in }
 
     func audioFormat() async throws -> AVAudioFormat {
         try await apple.audioFormat()
@@ -34,10 +36,10 @@ struct WhisperEngine: SpeechEngine {
         // Not on the main thread, because the app in front may be slow to answer.
         let context = Task.detached { [written] in written().map(Self.context) ?? "" }
         let words = await words()
-        let better = Task { [whisper] in
+        let better = Task { [whisper, onPiece] in
             try await whisper.load()
             let context = await context.value
-            return try await Self.transcribe(forWhisper) { samples, before in
+            return try await Self.transcribe(forWhisper, onPiece: onPiece) { samples, before in
                 try await whisper.text(
                     of: samples, words: words, after: context.isEmpty ? before : context + " " + before)
             }
@@ -76,7 +78,7 @@ struct WhisperEngine: SpeechEngine {
     /// Transcribes long speech in pieces while the user is still talking. That keeps the wait at the
     /// end short, and Whisper is much less accurate on more than 30 seconds at once.
     static func transcribe(
-        _ audio: AsyncStream<AudioChunk>, text: (_ samples: [Float], _ before: String) async throws -> String
+        _ audio: AsyncStream<AudioChunk>, onPiece: (String) -> Void = { _ in }, text: (_ samples: [Float], _ before: String) async throws -> String
     ) async throws -> String {
         let format = AVAudioFormat(
             commonFormat: .pcmFormatFloat32, sampleRate: WhisperModel.sampleRate, channels: 1,
@@ -95,6 +97,7 @@ struct WhisperEngine: SpeechEngine {
             samples += UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength))
             if let end = pause(in: samples) {
                 try await add(Array(samples[..<end]))
+                onPiece(result)
                 samples.removeFirst(end)
             }
         }

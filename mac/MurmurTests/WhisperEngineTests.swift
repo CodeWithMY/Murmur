@@ -124,12 +124,16 @@ struct WhisperEngineTests {
 
     @Test func longSpeechIsSplitWhereItIsQuiet() async throws {
         var lengths: [Double] = [], before: [String] = []
-        let text = try await WhisperEngine.transcribe(audio([(18, 0.5), (0.4, 0), (20, 0.5)])) {
+        var early: [String] = []
+        let text = try await WhisperEngine.transcribe(
+            audio([(18, 0.5), (0.4, 0), (20, 0.5)]), onPiece: { early.append($0) }
+        ) {
             lengths.append(Double($0.count) / 16_000)
             before.append($1)
             return "piece \(lengths.count)"
         }
         #expect(text == "piece 1 piece 2")
+        #expect(early == ["piece 1"])
         #expect(before == ["", "piece 1"])
         #expect(abs(lengths[0] - 18.2) < 0.15)
         #expect(abs(lengths.reduce(0, +) - 38.4) < 0.01)
