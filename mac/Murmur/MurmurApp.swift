@@ -83,7 +83,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             rules: { [library] in library.rules }, style: { [styles] in styles.style(for: $0) })
         let apple = AppleSpeechEngine()
         engine = whisper.map { [library] in
-            WhisperEngine(apple: apple, whisper: $0, words: { library.rules.words })
+            WhisperEngine(apple: apple, whisper: $0, words: { library.rules.words },
+                written: { FocusedText.beforeCursor() })
         } ?? apple
         let controller = DictationController(
             engine: engine, polisher: polisher, inserter: PasteInserter(),

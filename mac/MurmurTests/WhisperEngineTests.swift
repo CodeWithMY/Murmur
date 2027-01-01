@@ -94,6 +94,19 @@ struct WhisperEngineTests {
         #expect(WhisperEngine.spelled("The color", like: "The color") == "The color")
     }
 
+    @Test(arguments: [
+        ("I sold ten. And then?", "I sold ten. And then?"),
+        ("hey are you around\n\nyeah maybe like 6 ish", ""), ("Yes. ok then", ""), ("func add() {\n    ", ""),
+        ("- Milk\n- Eggs\n- ", "Milk. Eggs."), ("I think that", "I think that."),
+        (String(repeating: "word ", count: 50) + "end. Sell ten. Then", "Sell ten. Then."),
+        (String(repeating: "word ", count: 50), ""),
+        ("Olá, às três", "Olá, às três."),
+        ("See you. नमस्ते", ""), ("12 300\n***", ""), ("", ""),
+    ])
+    func whatIsAlreadyWrittenIsMadeSafeToCopy(written: String, context: String) {
+        #expect(WhisperEngine.context(from: written) == context)
+    }
+
     private func audio(_ parts: [(seconds: Double, level: Float)]) -> AsyncStream<AudioChunk> {
         let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
         let samples = parts.flatMap { part in [Float](repeating: part.level, count: Int(part.seconds * 16_000)) }

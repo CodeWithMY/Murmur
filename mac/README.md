@@ -57,6 +57,16 @@ Two free speech engines listen at the same time, both on this Mac:
 - **Apple's engine** checks it, because Whisper makes up words in silence and sometimes skips some. Its text
   is used if the two are very different, or if Whisper isn't there or takes over 4 seconds.
 
+Some words sound the same, so only the meaning can tell them apart. Murmur uses it in two ways:
+
+- **What's already written.** Whisper is shown up to 200 characters before the cursor, so it knows the
+  subject. Code, text that starts in lower case and text in other scripts are left out, because
+  Whisper copies their style. Some apps don't share their text, and then nothing changes.
+- **Sound-alikes.** Apple's language model chooses between pairs such as "sell" and "cell", "buy" and "by", or
+  "stocks" and "strokes". It can't write anything else, and a change needs the same answer twice. This is part
+  of cleanup, needs Apple Intelligence, and adds 0.2 to 1.5 seconds, but only when one of those words comes up.
+  The list is in `Murmur/SoundAlikes.swift`. The Journal shows what was heard.
+
 On 40 sentences spoken by the Mac's Indian English voices, each once clean and once quiet and noisy:
 
 | | Wrong words, clean | Wrong words, noisy | Names right, of 62 |
@@ -74,8 +84,8 @@ that's what Homebrew's copy was built for.
 Nothing beyond a Claude plan you already have.
 
 - **Dictation and cleanup are free.** They run on this Mac: Whisper, Apple's speech engine, a set of
-  rules, and Apple's language model for corrections such as "scratch that". That last one needs Apple Intelligence
-  to be on. If it's off, those corrections stay in the text.
+  rules, and Apple's language model for corrections such as "scratch that" and for words that sound alike. That
+  last one needs Apple Intelligence to be on. If it's off, those stay in the text as they were heard.
 - **Voice edits use your Claude plan** through [Claude Code](https://code.claude.com/docs/en/setup), and
   count towards its normal limits. Murmur won't run them unless Claude Code is signed in to a plan. It
   hides API keys and Claude Console sign-ins from it, because those are billed by use. If you turned on
@@ -89,5 +99,8 @@ allow apps to offer Claude sign-in or to share one plan between people.
 Nothing you dictate. When you make a voice edit, Claude gets the selected text, what you asked for, the
 name of the app you're in and your spellings. Audio, shorthand text, the journal and Patterns are never
 sent.
+
+When you start to speak, Murmur reads the text just before the cursor to recognise words better. That stays in
+memory, is never saved or logged, and isn't done in password fields.
 
 The journal, Patterns and everything else are in `~/Library/Application Support/Murmur`.

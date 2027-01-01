@@ -13,6 +13,8 @@ struct WhisperEngine: SpeechEngine {
     var limit = Duration.seconds(4)
     /// Names and terms to listen for.
     let words: @MainActor @Sendable () -> [String]
+    /// What's already written where the text will go, so that Whisper knows what it's about.
+    var written: @Sendable () -> String? = { nil }
 
     func audioFormat() async throws -> AVAudioFormat {
         try await apple.audioFormat()
@@ -29,11 +31,15 @@ struct WhisperEngine: SpeechEngine {
             toApple.finish()
             toWhisper.finish()
         }
+        // Not on the main thread, because the app in front may be slow to answer.
+        let context = Task.detached { [written] in written().map(Self.context) ?? "" }
         let words = await words()
         let better = Task { [whisper] in
             try await whisper.load()
+            let context = await context.value
             return try await Self.transcribe(forWhisper) { samples, before in
-                try await whisper.text(of: samples, words: words, after: before)
+                try await whisper.text(
+                    of: samples, words: words, after: context.isEmpty ? before : context + " " + before)
             }
         }
         do {
@@ -44,6 +50,27 @@ struct WhisperEngine: SpeechEngine {
             better.cancel()
             throw error
         }
+    }
+
+    /// What's already written, if it's safe to show Whisper, which copies its style and language.
+    /// Code and lower-case chat would cost the new text its capitals and question marks, and Hindi
+    /// its English.
+    static func context(from written: String) -> String {
+        var text = written.suffix(200)
+        if text.count < written.count {
+            // It starts in the middle of a sentence, which says nothing about the style.
+            guard let end = text.firstRange(of: /[.!?]\s+|\n/) else { return "" }
+            text = text[end.upperBound...]
+        }
+        guard !text.contains(where: { $0.isLetter && !String($0).contains(/\p{Script=Latin}/) }),
+            !text.contains(/(?:^|[.!?]\s|\n)[^\p{L}\p{N}\n]*\p{Ll}/)
+        else { return "" }
+        return text.split(whereSeparator: \.isNewline).compactMap { line in
+            guard let start = line.firstIndex(where: { $0.isLetter || $0.isNumber }), line.contains(where: \.isLetter)
+            else { return nil }
+            let line = line[start...].trimmingCharacters(in: .whitespaces)
+            return line + (line.last.map { ".!?".contains($0) } == true ? "" : ".")
+        }.joined(separator: " ")
     }
 
     /// Transcribes long speech in pieces while the user is still talking. That keeps the wait at the

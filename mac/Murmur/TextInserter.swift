@@ -227,7 +227,17 @@ enum FocusedText {
 
     /// The character just before the cursor, or nil if there is none or the app won't say.
     static func characterBeforeCursor() -> Character? {
-        guard let element = focusedElement() else { return nil }
+        beforeCursor(1)?.last
+    }
+
+    /// The end of what's written before the cursor, or nil if there is nothing or the app won't say.
+    /// Never read from password fields, and never to be saved or logged.
+    static func beforeCursor(_ count: Int = 400) -> String? {
+        guard !IsSecureEventInputEnabled(), let element = focusedElement() else { return nil }
+        var subrole: CFTypeRef?
+        AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole)
+        guard subrole as? String != kAXSecureTextFieldSubrole else { return nil }
+
         var selection: CFTypeRef?
         guard
             AXUIElementCopyAttributeValue(
@@ -238,7 +248,8 @@ enum FocusedText {
         guard AXValueGetValue(selection as! AXValue, .cfRange, &range), range.location > 0
         else { return nil }
 
-        var before = CFRange(location: range.location - 1, length: 1)
+        let length = min(count, range.location)
+        var before = CFRange(location: range.location - length, length: length)
         guard let parameter = AXValueCreate(.cfRange, &before) else { return nil }
         var text: CFTypeRef?
         guard
@@ -246,6 +257,6 @@ enum FocusedText {
                 element, kAXStringForRangeParameterizedAttribute as CFString, parameter, &text)
                 == .success
         else { return nil }
-        return (text as? String)?.last
+        return text as? String
     }
 }

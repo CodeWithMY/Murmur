@@ -12,11 +12,15 @@ protocol TextCleaning: Sendable {
 ///
 /// Rules do most of the work. Apple's language model is only asked about sentences where the
 /// speaker seems to correct themselves, and its answer only counts if all it did was leave words
-/// out. Without that check it sometimes obeys or answers what was dictated.
+/// out. Without that check it sometimes obeys or answers what was dictated. It also chooses between
+/// words that sound the same.
 struct LocalCleaner: TextCleaning {
     var dropCorrections: @Sendable (String) async throws -> String = AppleModel.dropCorrections
     /// For the whole text, however many corrections there are.
     var limit = Duration.seconds(3)
+    var choose: SoundAlikes.Choose = AppleModel.choose
+    /// For the whole text, however many words sound like another.
+    var choiceLimit = Duration.milliseconds(1500)
 
     func warmUp() async { AppleModel.warmUp() }
 
@@ -27,6 +31,7 @@ struct LocalCleaner: TextCleaning {
         text = Tidy.withLineBreaks(text)
         text = Tidy.withSimpleCorrections(text)
         text = await withoutCorrections(text)
+        text = await SoundAlikes(choose: choose, limit: choiceLimit).fix(text, keeping: words)
         text = Tidy.withTimes(text)
         text = await SpokenNames(words).fix(text)
         if kind == .email { text = Tidy.laidOutAsEmail(text) }
@@ -91,6 +96,18 @@ enum AppleModel {
 
     static func warmUp() {
         if isAvailable { LanguageModelSession(model: model, instructions: instructions).prewarm() }
+    }
+
+    /// Whichever of the words fits best where the sentence has a blank. It can't reply anything else.
+    static func choose(for sentence: String, from words: [String]) async throws -> String {
+        let schema = try GenerationSchema(
+            root: DynamicGenerationSchema(name: "Word", anyOf: words), dependencies: [])
+        let session = LanguageModelSession(
+            model: model, instructions: "Choose the word that fits the meaning of the sentence.")
+        return try await session.respond(
+            to: "Sentence: \(sentence)\nWords: \(words.joined(separator: ", "))", schema: schema,
+            options: GenerationOptions(samplingMode: .greedy)
+        ).content.value(String.self)
     }
 
     static func dropCorrections(_ text: String) async throws -> String {
