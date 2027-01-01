@@ -138,7 +138,7 @@ enum Tidy {
         case .automatic: return text
         case .formal:
             let text = capitalized(text)
-            return text.last.map { $0.isLetter || $0.isNumber } == true ? text + "." : text
+            return text.last.map { $0.isLetter || $0.isNumber } == true ? text + (Hindi.isIn(text.suffix(20)) ? "।" : ".") : text
         case .casual: return withoutLastStop(text)
         case .veryCasual:
             let names = PhraseReplacer(words.map { ($0, $0) })
@@ -147,14 +147,14 @@ enum Tidy {
     }
 
     private static func withoutLastStop(_ text: String) -> String {
-        text.hasSuffix(".") && !text.hasSuffix("..") ? String(text.dropLast()) : text
+        text.hasSuffix("।") || text.hasSuffix(".") && !text.hasSuffix("..") ? String(text.dropLast()) : text
     }
 
     // MARK: Helpers
 
     /// Splits the text without losing any of it. "4.2" isn't the end of a sentence.
     static func sentences(in text: String) -> [String] {
-        text.matches(of: /(?:[^.!?\n]|[.!?](?=\S))+[.!?]*\s*|\s+|[.!?]+\s*/).map { String($0.0) }
+        text.matches(of: /(?:[^.!?।\n]|[.!?](?=\S))+[.!?।]*\s*|\s+|[.!?।]+\s*/).map { String($0.0) }
     }
 
     static func words(in text: String) -> [String] {

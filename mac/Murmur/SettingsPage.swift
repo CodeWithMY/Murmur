@@ -7,6 +7,7 @@ struct SettingsPage: View {
     let plan: ClaudePlan
     @Environment(\.modelContext) private var context
     @AppStorage(HotkeyMonitor.handsFreeKey) private var isHandsFreeOn = true
+    @AppStorage(Hindi.isOnKey) private var speaksHindi = false
     @AppStorage(TextPolisher.cleanUpKey) private var isCleanupOn = true
     @AppStorage(CleanupModel.isOnKey) private var isSmart = true
     @AppStorage(CorrectionWatcher.isOnKey) private var isLearning = true
@@ -33,6 +34,15 @@ struct SettingsPage: View {
                         + "Stops by itself after 10 minutes, or when you lock the Mac.")
                 }
                 if keys.dictate == .globe || keys.edit == .globe { GlobeKeyStatus() }
+            }
+            if WhisperModel.Files.inApp != nil {
+                Section("Languages") {
+                    Toggle(isOn: $speaksHindi) {
+                        Text("I also speak Hindi")
+                        Text("Writes Hindi as हिन्दी, and leaves English words in between in English. You can switch "
+                            + "whenever you like.")
+                    }
+                }
             }
             Section("Cleanup") {
                 Toggle(isOn: $isCleanupOn) {

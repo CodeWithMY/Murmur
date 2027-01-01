@@ -33,6 +33,17 @@ final class WhisperTests {
         #expect(try await hear(file).lowercased().contains(word))
     }
 
+    /// An English sentence, a Hindi one and another in English.
+    @Test func keepsEachSentenceInItsLanguage() async throws {
+        try await whisper.load()
+        let engine = WhisperEngine(
+            apple: AppleSpeechEngine(), whisper: whisper, words: { [] }, expectsHindi: { true })
+        let text = try await engine.startSession(playing: "hindi.wav").text()
+        #expect(text.hasPrefix("Can you send me the quarterly report"))
+        #expect(text.contains("जिम नहीं जा रहा"))
+        #expect(text.hasSuffix("because the login page is broken."))
+    }
+
     /// Whisper by itself hears "Thank you" here.
     @Test func silenceGivesNoText() async throws {
         let engine = WhisperEngine(apple: AppleSpeechEngine(), whisper: whisper, words: { [] })
@@ -130,6 +141,7 @@ struct WhisperEngineTests {
         ) {
             lengths.append(Double($0.count) / 16_000)
             before.append($1)
+            #expect($2 == .english)
             return "piece \(lengths.count)"
         }
         #expect(text == "piece 1 piece 2")
@@ -141,7 +153,7 @@ struct WhisperEngineTests {
 
     @Test func shortSpeechIsNotSplit() async throws {
         var count = 0
-        _ = try await WhisperEngine.transcribe(audio([(10, 0.5), (1, 0), (12, 0.5)])) { _, _ in count += 1; return "" }
+        _ = try await WhisperEngine.transcribe(audio([(10, 0.5), (1, 0), (12, 0.5)])) { _, _, _ in count += 1; return "" }
         #expect(count == 1)
     }
 

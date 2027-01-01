@@ -108,6 +108,20 @@ It adds about 0.1 seconds to a sentence and 0.5 seconds to 110 words on an M5 Pr
 while you're still talking. After 2.5 seconds Murmur stops waiting and uses what it has. The model takes up to
 5 GB of memory, which is freed after 10 minutes without dictating. Settings has a switch for it.
 
+## Hindi and English together
+
+Whisper has to be told which language it's hearing. Told English, it skips Hindi or makes up an English sentence.
+With **I also speak Hindi** on in Settings, Murmur checks the language of each phrase while you talk, and splits
+the audio where it changes. Hindi is written as हिन्दी, with English words in between left in English. It's on from
+the start if your Mac's region is India or Hindi is one of its languages. It needs Whisper.
+
+- In 32 English recordings, turning this on changed nothing.
+- Sentences take no longer. Phrases of less than a second take about 0.25 seconds more.
+- A very short Hindi phrase by itself, such as "हाँ" or "क्या हुआ?", can still be taken for English.
+- Smarter cleanup and the sound-alike check leave Hindi sentences as Whisper wrote them.
+
+These were tested with computer voices, not with people.
+
 ## How it learns spellings
 
 When you fix a name in text Murmur just pasted, it offers to remember it. Say yes, and the word goes into

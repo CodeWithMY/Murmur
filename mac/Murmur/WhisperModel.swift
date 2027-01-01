@@ -23,12 +23,15 @@ actor WhisperModel {
         typealias Open = @convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>) -> OpaquePointer?
         typealias Token = @convention(c) (OpaquePointer, Int32) -> UnsafePointer<CChar>?
         typealias Run = @convention(c) (
-            OpaquePointer, UnsafePointer<Float>, Int32, UnsafePointer<Int32>, Int32,
+            OpaquePointer, UnsafePointer<Float>, Int32, UnsafePointer<CChar>, UnsafePointer<Int32>, Int32,
             UnsafeMutablePointer<CChar>, Int
+        ) -> Bool
+        typealias Detect = @convention(c) (
+            OpaquePointer, UnsafePointer<Float>, Int32, UnsafeMutablePointer<Float>, UnsafeMutablePointer<Float>
         ) -> Bool
         typealias Close = @convention(c) (OpaquePointer) -> Void
 
-        let open: Open, token: Token, run: Run, close: Close
+        let open: Open, token: Token, run: Run, detect: Detect, close: Close
 
         init?(in folder: URL) {
             let path = folder.appending(path: "libmurmurwhisper.dylib").path
@@ -36,11 +39,13 @@ actor WhisperModel {
                 let open = dlsym(handle, "murmur_whisper_open"),
                 let token = dlsym(handle, "murmur_whisper_token"),
                 let run = dlsym(handle, "murmur_whisper_run"),
+                let detect = dlsym(handle, "murmur_whisper_detect"),
                 let close = dlsym(handle, "murmur_whisper_close")
             else { return nil }
             self.open = unsafeBitCast(open, to: Open.self)
             self.token = unsafeBitCast(token, to: Token.self)
             self.run = unsafeBitCast(run, to: Run.self)
+            self.detect = unsafeBitCast(detect, to: Detect.self)
             self.close = unsafeBitCast(close, to: Close.self)
         }
     }
@@ -92,18 +97,31 @@ actor WhisperModel {
     }
 
     /// What was said in at most 30 seconds of audio.
-    func text(of samples: [Float], words: [String], after before: String) throws -> String {
+    func text(of samples: [Float], words: [String], after before: String, in language: SpokenLanguage = .english)
+        throws -> String
+    {
         try load()
-        return try text(of: samples, prompt: WhisperTokens.prompt(words: words, after: before))
+        let prompt = WhisperTokens.prompt(words: words, after: language == .hindi ? Hindi.example + before : before)
+        return try text(of: samples, prompt: prompt, in: language)
     }
 
-    private func text(of samples: [Float], prompt: String) throws -> String {
+    /// Which language this is, or nil if that isn't clear.
+    func language(of samples: [Float]) throws -> SpokenLanguage? {
+        try load()
+        guard let loaded else { throw Failure.notLoaded }
+        var english: Float = 0, hindi: Float = 0
+        guard loaded.library.detect(loaded.context, samples, Int32(samples.count), &english, &hindi) else { return nil }
+        return SpokenLanguage(english: english, hindi: hindi)
+    }
+
+    private func text(of samples: [Float], prompt: String, in language: SpokenLanguage = .english) throws -> String {
         guard let loaded else { throw Failure.notLoaded }
         let tokens = loaded.tokens.split(prompt).suffix(WhisperTokens.longestPrompt).map(\.self)
         var text = [CChar](repeating: 0, count: 16_384)
         guard
             loaded.library.run(
-                loaded.context, samples, Int32(samples.count), tokens, Int32(tokens.count), &text, text.count)
+                loaded.context, samples, Int32(samples.count), language.rawValue, tokens, Int32(tokens.count), &text,
+                text.count)
         else { throw Failure.failed }
         return String(decoding: text.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)

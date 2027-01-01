@@ -11,10 +11,14 @@ struct WhisperEngine: SpeechEngine {
     let whisper: WhisperModel
     /// How long to wait for Whisper once Apple's engine has finished.
     var limit = Duration.seconds(4)
+    /// The same if there may be Hindi, where Apple's text would be nonsense.
+    var hindiLimit = Duration.seconds(8)
     /// Names and terms to listen for.
     let words: @MainActor @Sendable () -> [String]
     /// What's already written where the text will go, so that Whisper knows what it's about.
     var written: @Sendable () -> String? = { nil }
+    /// Whether to expect Hindi as well as English.
+    var expectsHindi: @Sendable () -> Bool = { false }
     /// Called with everything heard so far, each time a piece of long speech is done.
     var onPiece: @Sendable (String) -> Void = { _ in }
 
@@ -36,17 +40,26 @@ struct WhisperEngine: SpeechEngine {
         // Not on the main thread, because the app in front may be slow to answer.
         let context = Task.detached { [written] in written().map(Self.context) ?? "" }
         let words = await words()
+        let expectsHindi = expectsHindi()
         let better = Task { [whisper, onPiece] in
             try await whisper.load()
             let context = await context.value
-            return try await Self.transcribe(forWhisper, onPiece: onPiece) { samples, before in
-                try await whisper.text(
+            let tracker = expectsHindi ? LanguageTracker { try await whisper.language(of: $0) } : nil
+            return try await Self.transcribe(forWhisper, tracker: tracker, onPiece: onPiece) { samples, before, language in
+                if language == .hindi {
+                    let text = try await whisper.text(
+                        of: samples, words: words, after: Hindi.isIn(before) ? before : "", in: .hindi)
+                    if !Hindi.isLoop(text) { return Hindi.punctuated(text) }
+                }
+                // Hindi would make Whisper write English as Hindi.
+                let before = Hindi.isIn(before) ? "" : before
+                return try await whisper.text(
                     of: samples, words: words, after: context.isEmpty ? before : context + " " + before)
             }
         }
         do {
             let session = try await apple.startSession(audio: forApple)
-            return WhisperSession(apple: session, better: better, limit: limit)
+            return WhisperSession(apple: session, better: better, limit: expectsHindi ? hindiLimit : limit, expectsHindi: expectsHindi)
         } catch {
             copying.cancel()
             better.cancel()
@@ -78,30 +91,47 @@ struct WhisperEngine: SpeechEngine {
     /// Transcribes long speech in pieces while the user is still talking. That keeps the wait at the
     /// end short, and Whisper is much less accurate on more than 30 seconds at once.
     static func transcribe(
-        _ audio: AsyncStream<AudioChunk>, onPiece: (String) -> Void = { _ in }, text: (_ samples: [Float], _ before: String) async throws -> String
+        _ audio: AsyncStream<AudioChunk>, tracker: LanguageTracker? = nil, onPiece: (String) -> Void = { _ in },
+        text: (_ samples: [Float], _ before: String, _ language: SpokenLanguage) async throws -> String
     ) async throws -> String {
         let format = AVAudioFormat(
             commonFormat: .pcmFormatFloat32, sampleRate: WhisperModel.sampleRate, channels: 1,
             interleaved: false)!
         let converter = ChunkConverter(to: format)
+        var tracker = tracker
         var samples: [Float] = []
         var result = ""
-        func add(_ piece: [Float]) async throws {
+        /// What came last in the same language. The other one would confuse Whisper.
+        var last: (text: String, language: SpokenLanguage)?
+        func add(_ end: Int, in language: SpokenLanguage) async throws {
             try Task.checkCancellation()
-            let new = try await text(piece, result)
-            if !new.isEmpty { result += (result.isEmpty ? "" : " ") + new }
+            let before = last?.language == language ? last!.text : ""
+            let new = try await text(Array(samples[..<end]), before, language)
+            samples.removeFirst(end)
+            tracker?.removed(end)
+            guard !new.isEmpty else { return }
+            result += (result.isEmpty ? "" : " ") + new
+            last = (before.isEmpty ? new : before + " " + new, language)
         }
+        var started: ContinuousClock.Instant?, seconds = 0.0
         for await chunk in audio {
+            let elapsed = (started ?? .now).duration(to: .now) / .seconds(1)
+            started = started ?? .now
             guard let buffer = converter.convert(chunk.buffer)?.buffer, let data = buffer.floatChannelData
             else { continue }
             samples += UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength))
-            if let end = pause(in: samples) {
-                try await add(Array(samples[..<end]))
+            seconds += Double(buffer.frameLength) / WhisperModel.sampleRate
+            if let change = try await tracker?.next(in: samples, isBehind: elapsed > seconds + 0.5) {
+                try await add(change.end, in: change.language)
                 onPiece(result)
-                samples.removeFirst(end)
+            }
+            if let end = pause(in: samples) {
+                try await add(end, in: tracker?.language ?? .english)
+                onPiece(result)
             }
         }
-        if !samples.isEmpty { try await add(samples) }
+        if let change = try await tracker?.finish(samples) { try await add(change.end, in: change.language) }
+        if !samples.isEmpty { try await add(samples.count, in: tracker?.language ?? .english) }
         return result
     }
 
@@ -154,15 +184,19 @@ private struct WhisperSession: SpeechSession {
     let apple: any SpeechSession
     let better: Task<String, any Error>
     let limit: Duration
+    var expectsHindi = false
 
     func text() async throws -> String {
         let heard = try await apple.text()
-        guard !heard.isEmpty else {
+        guard !heard.isEmpty || expectsHindi else {
             better.cancel()
             return ""
         }
         do {
             let text = try await withDeadline(limit, orThrow: SpeechError.tooSlow) { try await better.value }
+            // Apple's engine only listens for English, so it can't judge Hindi.
+            if Hindi.isIn(text) { return WhisperEngine.spelled(text, like: heard) }
+            if heard.isEmpty { return "" }
             if WhisperEngine.isPlausible(text, insteadOf: heard) {
                 return WhisperEngine.spelled(text, like: heard)
             }

@@ -65,7 +65,8 @@ struct LocalCleaner: TextCleaning {
         for part in parts(of: text) {
             let old = part.trimmingCharacters(in: .whitespacesAndNewlines)
             let left = ContinuousClock.now.duration(to: deadline)
-            guard !old.isEmpty, left > .zero,
+            // The model is only tested on English, and might translate Hindi.
+            guard !old.isEmpty, !Hindi.isIn(old), left > .zero,
                 let reply = try? await withDeadline(left, orThrow: CancellationError(), { try await rewrite(old) }),
                 let new = SafeRewrite.checked(reply, against: old)
             else {
@@ -80,9 +81,10 @@ struct LocalCleaner: TextCleaning {
     /// Splits long text between sentences. Each part is big enough to make sense by itself. A text that
     /// gets longer is split in the same places.
     static func parts(of text: String) -> [String] {
-        var parts: [String] = [], count = 0
+        var parts: [String] = [], count = 0, isHindi = false
         for sentence in Tidy.sentences(in: text) {
-            if parts.isEmpty || count + sentence.wordCount > 40 {
+            if parts.isEmpty || count + sentence.wordCount > 40 || Hindi.isIn(sentence) != isHindi {
+                isHindi = Hindi.isIn(sentence)
                 parts.append("")
                 count = 0
             }

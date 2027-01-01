@@ -16,6 +16,7 @@ Dictation runs entirely on your Mac. Voice edits use your own Claude Code sign-i
   Apple's speech engine checks it and takes over when the two disagree or Whisper is unavailable.
 - **Words in context.** The text before your cursor and the meaning of the sentence help to tell apart words that
   sound the same, such as "sell" and "cell".
+- **Hindi and English.** Switch between them while you talk. Each sentence is written in its own language.
 - **Cleanup.** Filler words, capitals, full stops and spoken corrections are handled locally.
 - **Smarter cleanup.** An optional 5 GB model, also on your Mac, puts right misheard words and lays out lists.
   A check refuses anything that isn't what you said.

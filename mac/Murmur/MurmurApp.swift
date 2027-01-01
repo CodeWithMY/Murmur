@@ -76,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let defaults = UserDefaults.standard
         defaults.register(defaults: [
             TextPolisher.cleanUpKey: true, CleanupModel.isOnKey: true, CorrectionWatcher.isOnKey: true,
-            HotkeyMonitor.handsFreeKey: true,
+            HotkeyMonitor.handsFreeKey: true, Hindi.isOnKey: Hindi.isLikely,
             Library.keepHistoryKey: true, Library.keepInsightsKey: true,
         ])
         let claude = ClaudeCode()
@@ -91,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         engine = whisper.map { [library, polisher] in
             WhisperEngine(apple: apple, whisper: $0, words: { library.rules.words },
                 written: { FocusedText.beforeCursor() },
+                expectsHindi: { UserDefaults.standard.bool(forKey: Hindi.isOnKey) },
                 onPiece: { text in
                     Task { @MainActor in
                         let app = NSWorkspace.shared.frontmostApplication?.localizedName ?? "Unknown"

@@ -36,12 +36,23 @@ const char *murmur_whisper_token(void *context, int id) {
     return id < whisper_token_eot(context) ? whisper_token_to_str(context, id) : NULL;
 }
 
+/// How likely it is that this is English, and that it's Hindi. Whisper often takes Hindi for Urdu, which
+/// sounds the same.
+bool murmur_whisper_detect(void *context, const float *samples, int count, float *english, float *hindi) {
+    float likely[256];
+    if (whisper_lang_max_id() >= 256 || whisper_pcm_to_mel(context, samples, count, 4) != 0) return false;
+    if (whisper_lang_auto_detect(context, 0, 4, likely) < 0) return false;
+    *english = likely[whisper_lang_id("en")];
+    *hindi = likely[whisper_lang_id("hi")] + likely[whisper_lang_id("ur")];
+    return true;
+}
+
 /// Writes what was said to `text`. Returns false if that failed or it doesn't fit.
 bool murmur_whisper_run(
-    void *context, const float *samples, int count, const int *prompt, int prompt_count, char *text,
-    size_t capacity) {
+    void *context, const float *samples, int count, const char *language, const int *prompt, int prompt_count,
+    char *text, size_t capacity) {
     struct whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-    params.language = "en";
+    params.language = language;
     params.prompt_tokens = prompt;
     params.prompt_n_tokens = prompt_count;
     params.no_context = true;
