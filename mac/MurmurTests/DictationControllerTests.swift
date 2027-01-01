@@ -188,6 +188,54 @@ struct DictationControllerTests {
         #expect(inserter.inserted == ["hello"])
     }
 
+    @Test func handsFreeGoesOnUntilItIsFinished() async throws {
+        let recorder = FakeRecorder()
+        let controller = makeController(replies: [.init("x"), .init("hello")], recorder: recorder)
+        controller.handle(.start)
+        controller.handle(.cancel)
+        controller.handle(.start)
+        controller.handle(.goHandsFree)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(controller.handsFreeSince != nil)
+        #expect(controller.phase == .listening)
+        #expect(await recorder.stops == 1)
+        controller.handle(.finish)
+        #expect(controller.handsFreeSince == nil)
+        await controller.waitForDeliveries()
+        #expect(inserter.inserted.count == 1)
+        #expect(await recorder.stops == 2)
+    }
+
+    @Test func aForgottenHandsFreeDictationEnds() async throws {
+        let recorder = FakeRecorder()
+        let controller = makeController(
+            replies: [.init("hello")], recorder: recorder, limits: .init(recording: .milliseconds(200)))
+        controller.handle(.start)
+        controller.handle(.goHandsFree)
+        try await Task.sleep(for: .milliseconds(600))
+        await controller.waitForDeliveries()
+        #expect(await recorder.isStopped)
+        #expect(controller.handsFreeSince == nil)
+        #expect(!controller.isRecording)
+    }
+
+    @Test func lockingTheMacStopsTheMicrophoneWithoutPasting() async {
+        let recorder = FakeRecorder()
+        let controller = makeController(replies: [.init("private")], recorder: recorder)
+        var recorded: [String] = []
+        controller.onTranscript = { recorded.append($0.text) }
+        controller.handle(.start)
+        controller.handle(.goHandsFree)
+        controller.userLeft()
+        await controller.waitForDeliveries()
+        #expect(await recorder.isStopped)
+        #expect(inserter.log.isEmpty)
+        #expect(controller.lastTranscript == "private")
+        #expect(recorded == ["private"])
+        controller.userLeft()
+        #expect(!controller.isRecording)
+    }
+
     @Test func startingAgainStopsAForgottenRecording() async throws {
         let recorder = FakeRecorder()
         let controller = makeController(replies: [.init("a"), .init("b")], recorder: recorder)

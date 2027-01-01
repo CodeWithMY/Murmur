@@ -7,7 +7,7 @@ import SwiftUI
 final class HUDPanel {
     private let panel: NSPanel
 
-    init(controller: DictationController) {
+    init(controller: DictationController, keys: HoldKeys) {
         panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 460, height: 64),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -18,7 +18,7 @@ final class HUDPanel {
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.contentView = NSHostingView(rootView: HUDView(controller: controller))
+        panel.contentView = NSHostingView(rootView: HUDView(controller: controller, keys: keys))
     }
 
     func update(for phase: DictationController.Phase) {
@@ -35,6 +35,7 @@ final class HUDPanel {
 
 struct HUDView: View {
     let controller: DictationController
+    let keys: HoldKeys
 
     var body: some View {
         Group {
@@ -46,7 +47,13 @@ struct HUDView: View {
                     RippleMark(reach: CGFloat(controller.level))
                         .frame(width: 26).foregroundStyle(Look.signal)
                         .animation(.easeOut(duration: 0.12), value: controller.level)
-                    Text(controller.mode == .edit ? "Say the change" : "Listening")
+                    if let since = controller.handsFreeSince {
+                        Text("Hands-free")
+                        Text(since, style: .timer).monospacedDigit()
+                        Text("Tap \(keys.dictate.name) to finish").foregroundStyle(.secondary)
+                    } else {
+                        Text(controller.mode == .edit ? "Say the change" : "Listening")
+                    }
                 }
             case .transcribing:
                 HStack(spacing: 9) {
@@ -57,6 +64,7 @@ struct HUDView: View {
                 Text(text).lineLimit(1)
             }
         }
+        .lineLimit(1).fixedSize()
         .font(.system(size: 13, weight: .medium))
         .padding(.horizontal, 12)
         .frame(minHeight: 38)

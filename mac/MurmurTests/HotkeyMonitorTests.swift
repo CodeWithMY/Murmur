@@ -98,6 +98,60 @@ struct HotkeyMonitorTests {
         monitor.handle(try key(kVK_Function))
     }
 
+    private func tapGlobe(_ monitor: HotkeyMonitor) throws {
+        monitor.handle(try key(kVK_Function, .maskSecondaryFn))
+        monitor.handle(try key(kVK_Function))
+    }
+
+    @Test func shortcutsWithTheEditKeyLeaveHandsFreeAlone() async throws {
+        var actions: [String] = []
+        let monitor = HotkeyMonitor(
+            keys: HoldKeys(defaults: MemoryDefaults()), allowsHandsFree: { true }, isKeyDown: { _ in false }
+        ) { actions.append("\($1) \($0)") }
+        try tapGlobe(monitor)
+        try tapGlobe(monitor)
+        #expect(actions.last == "dictate goHandsFree")
+        actions = []
+        monitor.handle(try key(kVK_RightCommand, .maskCommand, device: Self.rightCommand))
+        monitor.handle(try key(kVK_ANSI_C, .maskCommand, device: Self.rightCommand, isModifier: false))
+        monitor.handle(try key(kVK_RightCommand))
+        // The watch for a missed release mustn't end it either.
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(actions.isEmpty)
+        try tapGlobe(monitor)
+        #expect(actions == ["dictate finish"])
+    }
+
+    @Test func worksAgainAfterARecordingEndedByItself() throws {
+        var isRecording = true
+        var actions: [HoldKeyDetector.Action] = []
+        let monitor = HotkeyMonitor(
+            keys: HoldKeys(defaults: MemoryDefaults()), allowsHandsFree: { true }, isRecording: { isRecording },
+            isKeyDown: { _ in false }
+        ) { action, _ in actions.append(action) }
+        try tapGlobe(monitor)
+        try tapGlobe(monitor)
+        isRecording = false
+        actions = []
+        monitor.handle(try key(kVK_Function, .maskSecondaryFn))
+        #expect(actions == [.start])
+        monitor.handle(try key(kVK_Function))
+    }
+
+    @Test func theKeyCanBeChangedAfterUsingIt() throws {
+        let keys = HoldKeys(defaults: MemoryDefaults())
+        var actions: [HoldKeyDetector.Action] = []
+        let monitor = HotkeyMonitor(keys: keys, isKeyDown: { _ in true }) { action, _ in actions.append(action) }
+        try tapGlobe(monitor)
+        keys.use(.rightOption, for: .dictate)
+        actions = []
+        try tapGlobe(monitor)
+        #expect(actions.isEmpty)
+        monitor.handle(try key(kVK_RightOption, .maskAlternate, device: Self.rightOption))
+        #expect(actions == [.start])
+        monitor.handle(try key(kVK_RightOption))
+    }
+
     @Test func combinationsDoNotStartAnything() throws {
         let both = try key(
             kVK_RightCommand, [.maskCommand, .maskShift], device: Self.rightCommand)

@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let defaults = UserDefaults.standard
         defaults.register(defaults: [
             TextPolisher.cleanUpKey: true, CleanupModel.isOnKey: true, CorrectionWatcher.isOnKey: true,
+            HotkeyMonitor.handsFreeKey: true,
             Library.keepHistoryKey: true, Library.keepInsightsKey: true,
         ])
         let claude = ClaudeCode()
@@ -101,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             engine: engine, polisher: polisher, inserter: PasteInserter(),
             isForShortcuts: { [keys] in keys[$0].isForShortcuts },
             makeRecorder: { [recorders] in recorders.take() })
-        let hud = HUDPanel(controller: controller)
+        let hud = HUDPanel(controller: controller, keys: keys)
         let spellingOffer = SpellingOffer()
         let corrections = CorrectionWatcher { [library] correction in
             guard !spellingOffer.isVisible, library.learn(correction, save: false) else { return false }
@@ -124,9 +125,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         self.controller = controller
         self.hud = hud
-        hotkey = HotkeyMonitor(keys: keys) { controller.handle($0, mode: $1) }
+        hotkey = HotkeyMonitor(
+            keys: keys, allowsHandsFree: { defaults.bool(forKey: HotkeyMonitor.handsFreeKey) },
+            isRecording: { controller.isRecording }
+        ) { controller.handle($0, mode: $1) }
         super.init()
+
+        let workspace = NSWorkspace.shared.notificationCenter
+        let locked = Notification.Name("com.apple.screenIsLocked")
+        for (center, name) in [
+            (workspace, NSWorkspace.willSleepNotification), (workspace, NSWorkspace.screensDidSleepNotification),
+            (workspace, NSWorkspace.sessionDidResignActiveNotification), (DistributedNotificationCenter.default(), locked),
+        ] {
+            center.addObserver(self, selector: #selector(userLeft), name: name, object: nil)
+        }
     }
+
+    @objc private func userLeft() { controller.userLeft() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Two copies would both listen, and paste everything twice.
@@ -225,10 +240,11 @@ private struct MenuIcon: View {
 private struct MenuContent: View {
     let app: AppDelegate
     @AppStorage(TextPolisher.cleanUpKey) private var isCleanupOn = true
+    @AppStorage(HotkeyMonitor.handsFreeKey) private var isHandsFreeOn = true
 
     var body: some View {
         if app.permissions.allGranted {
-            Text("Hold \(app.keys.dictate.name) to dictate")
+            Text("Hold \(app.keys.dictate.name) to dictate" + (isHandsFreeOn ? ", or double-tap for hands-free" : ""))
             Text("Hold \(app.keys.edit.name) to edit selected text")
         } else {
             Text("Murmur needs permission to work")

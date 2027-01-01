@@ -42,7 +42,7 @@ struct WelcomeView: View {
             Form {
                 Section("Permissions") {
                     PermissionRow(
-                        title: "Microphone", reason: "To hear you, only while you hold the key.",
+                        title: "Microphone", reason: "To hear you, only while you dictate.",
                         isGranted: permissions.microphone
                     ) { Task { await permissions.requestMicrophone() } }
                     PermissionRow(

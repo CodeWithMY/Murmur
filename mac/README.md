@@ -25,8 +25,12 @@ A guide opens the first time Murmur runs, and whenever it's missing a permission
 - Murmur needs Microphone (to hear you) and Accessibility (to see the key and paste).
 - macOS also reacts to fn unless **System Settings > Keyboard > Press 🌐 key to** is "Do Nothing". On a
   keyboard without fn, choose another key in Murmur's settings.
-- A recording ends by itself after 10 minutes, in case the key gets stuck.
-- Press Escape while holding to cancel. Quick taps, and shortcuts such as ⌥E and ⌘C, are ignored.
+- To talk without holding the key, tap it twice. Tap it once to finish. You can type and switch apps
+  meanwhile, and the text goes wherever the cursor is when you finish. Settings has a switch for this.
+- A recording ends by itself after 10 minutes, in case the key gets stuck or you forget. It also ends when the
+  Mac is locked or goes to sleep. Then nothing is pasted, and the text is in the Journal and under **Copy Last
+  Transcript** in the menu.
+- Press Escape to cancel. Quick taps, and shortcuts such as ⌥E and ⌘C, are ignored.
 
 ## Building
 

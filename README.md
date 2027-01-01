@@ -11,6 +11,7 @@ Dictation runs entirely on your Mac. Voice edits use your own Claude Code sign-i
 ## Features
 
 - **Hold to dictate.** Hold fn, speak, release. Quick taps and shortcuts are ignored.
+- **Hands-free.** Double-tap fn to start and tap once to finish, for when you have a lot to say.
 - **Two speech engines.** Whisper (large-v3-turbo) writes the text and is told how you spell names.
   Apple's speech engine checks it and takes over when the two disagree or Whisper is unavailable.
 - **Words in context.** The text before your cursor and the meaning of the sentence help to tell apart words that

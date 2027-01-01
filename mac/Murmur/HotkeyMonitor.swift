@@ -10,19 +10,28 @@ import os
 final class HotkeyMonitor {
     typealias Mode = DictationController.Mode
 
+    static let handsFreeKey = "handsFree"
+
     private let keys: HoldKeys
+    private let allowsHandsFree: () -> Bool
+    /// A hands-free dictation can also end by itself.
+    private let isRecording: () -> Bool
     private let isKeyDown: (HoldKey) -> Bool
     private let onAction: (HoldKeyDetector.Action, Mode) -> Void
-    /// The keys being held right now.
-    private var held: [Mode: (key: HoldKey, detector: HoldKeyDetector)] = [:]
+    /// The keys that are being held, or were used last.
+    private var used: [Mode: (key: HoldKey, detector: HoldKeyDetector)] = [:]
     private var monitors: [Any] = []
     private var releaseWatch: Task<Void, Never>?
 
     init(
-        keys: HoldKeys, isKeyDown: @escaping (HoldKey) -> Bool = { $0.isDown },
+        keys: HoldKeys, allowsHandsFree: @escaping () -> Bool = { false },
+        isRecording: @escaping () -> Bool = { true },
+        isKeyDown: @escaping (HoldKey) -> Bool = { $0.isDown },
         onAction: @escaping (HoldKeyDetector.Action, Mode) -> Void
     ) {
         self.keys = keys
+        self.allowsHandsFree = allowsHandsFree
+        self.isRecording = isRecording
         self.isKeyDown = isKeyDown
         self.onAction = onAction
     }
@@ -43,12 +52,31 @@ final class HotkeyMonitor {
     func handle(_ event: NSEvent) {
         // Murmur's own ⌘C and ⌘V must not cancel a dictation that has just started.
         guard !event.isFromMurmur else { return }
+        if handsFreeMode != nil, !isRecording() { used = [:] }
         for mode in Mode.allCases {
-            // If the setting changes while a key is held, the old key must still end it.
-            if let meaning = Self.meaning(of: event, for: held[mode]?.key ?? keys[mode]) {
+            // The other key is often part of a shortcut, which mustn't end a hands-free dictation.
+            if let handsFreeMode, handsFreeMode != mode { continue }
+            if let meaning = Self.meaning(of: event, for: current(mode).key) {
                 send(meaning, to: mode, at: event.timestamp)
             }
         }
+    }
+
+    private var handsFreeMode: Mode? { used.first { $0.value.detector.isHandsFree }?.key }
+
+    private func current(_ mode: Mode) -> (key: HoldKey, detector: HoldKeyDetector) {
+        let key = keys[mode]
+        // If the setting changes during a dictation, the old key must still end it.
+        if var last = used[mode], last.key == key || last.detector.isHeld || last.detector.isHandsFree {
+            last.detector.allowsHandsFree = mode == .dictate && allowsHandsFree()
+            return last
+        }
+        return (
+            key,
+            HoldKeyDetector(
+                shortcutWindow: key.isForShortcuts ? .infinity : 0.6,
+                allowsHandsFree: mode == .dictate && allowsHandsFree())
+        )
     }
 
     /// Some keyboards also send this as an ordinary key when the Globe key is pressed.
@@ -66,11 +94,10 @@ final class HotkeyMonitor {
     }
 
     private func send(_ event: HoldKeyDetector.Event, to mode: Mode, at time: TimeInterval) {
-        let key = held[mode]?.key ?? keys[mode]
-        var detector = held[mode]?.detector
-            ?? HoldKeyDetector(shortcutWindow: key.isForShortcuts ? .infinity : 0.6)
-        guard let action = detector.handle(event, at: time) else { return }
-        held[mode] = detector.isHeld ? (key, detector) : nil
+        var (key, detector) = current(mode)
+        let action = detector.handle(event, at: time)
+        used[mode] = (key, detector)
+        guard let action else { return }
         releaseWatch?.cancel()
         if action == .start { watchForMissedRelease(of: mode) }
         onAction(action, mode)
@@ -86,7 +113,7 @@ final class HotkeyMonitor {
             var wasDown = false
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
-                guard !Task.isCancelled, let self, let key = self.held[mode]?.key else { return }
+                guard !Task.isCancelled, let self, let key = self.used[mode]?.key else { return }
                 if self.isKeyDown(key) {
                     wasDown = true
                 } else if wasDown {

@@ -44,6 +44,18 @@ final class DictationController {
     }
     private(set) var mode = Mode.dictate
     private(set) var level: Float = 0
+    /// When the hands-free dictation that's going on was started.
+    private(set) var handsFreeSince: Date? {
+        didSet {
+            if let stayingAwake { ProcessInfo.processInfo.endActivity(stayingAwake) }
+            // Talking isn't touching the Mac, so the screen would go off and lock.
+            stayingAwake = handsFreeSince.map { _ in
+                ProcessInfo.processInfo.beginActivity(
+                    options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Hands-free dictation")
+            }
+        }
+    }
+    @ObservationIgnored private var stayingAwake: (any NSObjectProtocol)?
     private(set) var lastTranscript: String?
 
     @ObservationIgnored var onPhaseChange: ((Phase) -> Void)?
@@ -58,7 +70,8 @@ final class DictationController {
     struct Limits {
         /// Transcribing takes about 0.1 seconds, because it happens while the user speaks.
         var transcription = Duration.seconds(10)
-        /// In case the key is stuck down, or macOS never says it was released.
+        /// In case the key is stuck down, macOS never says it was released, or the user forgets about a
+        /// hands-free dictation.
         var recording = Duration.seconds(600)
     }
 
@@ -68,7 +81,9 @@ final class DictationController {
     @ObservationIgnored private let polisher: TextPolisher
     @ObservationIgnored private let inserter: any TextInserting
     @ObservationIgnored private let makeRecorder: () -> any AudioRecording
-    @ObservationIgnored private var current: Dictation?
+    @ObservationIgnored private var current: Dictation? {
+        didSet { if current == nil, handsFreeSince != nil { handsFreeSince = nil } }
+    }
     @ObservationIgnored private var recordingLimit: Task<Void, Never>?
     @ObservationIgnored private var started = ContinuousClock.now
     @ObservationIgnored private var delivery: Task<Void, Never>?
@@ -91,7 +106,16 @@ final class DictationController {
         case .start: start(mode)
         case .finish: finish()
         case .cancel: cancel()
+        case .goHandsFree: if current != nil { handsFreeSince = .now }
         }
+    }
+
+    var isRecording: Bool { current != nil }
+
+    /// Call when the screen is locked or the Mac goes to sleep. Nobody is there to stop the recording,
+    /// and there's nowhere safe to paste it.
+    func userLeft() {
+        if mode == .dictate { finish(isPasting: false) } else { cancel() }
     }
 
     /// Waits until every finished dictation has been inserted.
@@ -149,7 +173,7 @@ final class DictationController {
         Task { await dictation.cancel() }
     }
 
-    private func finish() {
+    private func finish(isPasting: Bool = true) {
         guard let dictation = current else { return }
         current = nil
         recordingLimit?.cancel()
@@ -185,7 +209,7 @@ final class DictationController {
             if let text = try? result.get(), !text.isEmpty {
                 onTranscript?(Transcript(app: app, heard: heard, text: text, seconds: held / .seconds(1)))
             }
-            await deliver(result)
+            await deliver(result, isPasting: isPasting)
         }
     }
 
@@ -223,11 +247,12 @@ final class DictationController {
         }
     }
 
-    private func deliver(_ result: Result<String, any Error>) async {
+    private func deliver(_ result: Result<String, any Error>, isPasting: Bool) async {
         do {
             let text = try result.get()
             guard !text.isEmpty else { return show("Didn't catch that") }
             lastTranscript = text
+            guard isPasting else { return show("Not pasted. Use Copy Last Transcript") }
             if current == nil { phase = .idle }
             try await inserter.insert(text)
             onInsert?(text)

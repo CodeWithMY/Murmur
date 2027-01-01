@@ -6,6 +6,7 @@ struct SettingsPage: View {
     let keys: HoldKeys
     let plan: ClaudePlan
     @Environment(\.modelContext) private var context
+    @AppStorage(HotkeyMonitor.handsFreeKey) private var isHandsFreeOn = true
     @AppStorage(TextPolisher.cleanUpKey) private var isCleanupOn = true
     @AppStorage(CleanupModel.isOnKey) private var isSmart = true
     @AppStorage(CorrectionWatcher.isOnKey) private var isLearning = true
@@ -23,9 +24,14 @@ struct SettingsPage: View {
 
     private var form: some View {
         Form {
-            Section("Keys to hold") {
+            Section("Keys") {
                 KeyPicker(title: "Dictate", mode: .dictate, keys: keys)
                 KeyPicker(title: "Edit selected text", mode: .edit, keys: keys)
+                Toggle(isOn: $isHandsFreeOn) {
+                    Text("Double-tap to dictate hands-free")
+                    Text("Tap \(keys.dictate.name) twice to start and once to finish. Esc cancels. "
+                        + "Stops by itself after 10 minutes, or when you lock the Mac.")
+                }
                 if keys.dictate == .globe || keys.edit == .globe { GlobeKeyStatus() }
             }
             Section("Cleanup") {
